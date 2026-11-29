@@ -62,6 +62,73 @@ describe('AttendanceMasterPage', () => {
     expect(sent).toMatchObject({ student_id: 4, rotation_id: 3, threshold_percent: 20 });
   });
 
+  it('adds notes only to absent days without sending attendance changes, and keeps drafts after errors', async () => {
+    document.cookie = 'XSRF-TOKEN=test; path=/';
+    const data = structuredClone(review) as any;
+    const days = data.subgroups[0].rotations[0].weeks[0].students[0].days;
+    Object.assign(days[0], { record_type: 'clinical', record_id: 41, absence_notes_count: 0 });
+    days.push({ ...days[0], date: '2026-09-02', status: 'present', record_id: 42, note: null });
+    days.push({ ...days[0], date: '2026-09-03', status: null, record_id: null, note: null });
+    days.push({ ...days[0], date: '2026-09-04', record_type: 'university', record_id: 41, lecture_id: 7, lecture_title: 'University lecture', note: null });
+    let fail = true;
+    const clinical: any[] = []; const university: any[] = []; const writes: { url: string; body: any }[] = [];
+    vi.spyOn(window, 'fetch').mockImplementation(async (input, init) => {
+      const url = String(input);
+      if (url.includes('/auth/me')) return envelope({ id: 1, roles: ['RTA'], permissions: ['attendance.review', 'attendance.note'].map(code => ({ code, scope: 'global' })) });
+      if (url.includes('/absence-notes')) {
+        const notes = url.includes('/university/') ? university : clinical;
+        if (init?.method === 'POST') {
+          writes.push({ url, body: JSON.parse(String(init.body)) });
+          if (fail) return new Response(JSON.stringify({ success: false, message: 'Please retry' }), { status: 503 });
+          notes.push({ id: notes.length + 1, body: writes.at(-1)!.body.body, author: 'RTA author', created_at: '2026-11-29T10:00:00Z' });
+          return envelope(notes.at(-1));
+        }
+        return new Response(JSON.stringify({ success: true, data: notes, meta: { total: notes.length, current_page: 1, last_page: 1 } }), { headers: { 'Content-Type': 'application/json' } });
+      }
+      if (url.includes('/attendance-records/groups')) return envelope(catalog);
+      if (url.includes('/attendance-records/review-group')) return envelope(data);
+      if (url.includes('/attendance-warnings')) return envelope([]);
+      throw new Error(url);
+    });
+    renderWithProviders(<AttendanceMasterPage />, { route: '/attendance' });
+    await userEvent.click(await screen.findByRole('button', { name: 'Clinical Student · Week 1' }));
+    const dialog = within(screen.getByRole('dialog'));
+    expect(dialog.getAllByRole('button', { name: 'Add absence note' })).toHaveLength(2);
+    expect(dialog.queryByRole('combobox')).not.toBeInTheDocument();
+    await userEvent.click(dialog.getAllByRole('button', { name: 'Add absence note' })[0]);
+    const input = await dialog.findByRole('textbox', { name: 'Note' }); await userEvent.type(input, 'Contacted the student');
+    await userEvent.click(dialog.getByRole('button', { name: 'Save note' }));
+    expect(await dialog.findByRole('alert')).toHaveTextContent('Please retry'); expect(input).toHaveValue('Contacted the student');
+    fail = false; await userEvent.click(dialog.getByRole('button', { name: 'Save note' }));
+    expect(await dialog.findByText('Contacted the student')).toBeVisible(); expect(dialog.getByText('RTA author')).toBeVisible();
+    expect(dialog.getByText(/Reported illness/)).toBeVisible(); expect(input).toHaveValue('');
+    expect(writes[1].body).toEqual({ body: 'Contacted the student' }); expect(writes[1].url).toContain('/clinical/41/absence-notes');
+    expect(dialog.getAllByText('Absent', { exact: true })).toHaveLength(2); expect(dialog.getByText('Present', { exact: true })).toBeVisible();
+    await userEvent.click(dialog.getByRole('button', { name: 'Add absence note' }));
+    const fields = dialog.getAllByRole('textbox', { name: 'Note' }); await userEvent.type(fields[1], 'Lecture follow-up');
+    const buttons = dialog.getAllByRole('button', { name: 'Save note' }); await userEvent.click(buttons[1]);
+    expect(await dialog.findByText('Lecture follow-up')).toBeVisible(); expect(writes[2].url).toContain('/university/41/absence-notes');
+  });
+
+  it('lets a reviewer read saved notes without granting a composer', async () => {
+    const data = structuredClone(review) as any;
+    Object.assign(data.subgroups[0].rotations[0].weeks[0].students[0].days[0], { record_type: 'clinical', record_id: 41, absence_notes_count: 1 });
+    vi.spyOn(window, 'fetch').mockImplementation(async input => {
+      const url = String(input);
+      if (url.includes('/auth/me')) return envelope({ id: 1, roles: ['RTA'], permissions: [{ code: 'attendance.review', scope: 'global' }] });
+      if (url.includes('/absence-notes')) return new Response(JSON.stringify({ success: true, data: [{ id: 1, body: 'Saved follow-up', author: 'RTA author', created_at: '2026-11-29T10:00:00Z' }], meta: { total: 1 } }), { headers: { 'Content-Type': 'application/json' } });
+      if (url.includes('/attendance-records/groups')) return envelope(catalog);
+      if (url.includes('/attendance-records/review-group')) return envelope(data);
+      if (url.includes('/attendance-warnings')) return envelope([]);
+      throw new Error(url);
+    });
+    renderWithProviders(<AttendanceMasterPage />, { route: '/attendance' });
+    await userEvent.click(await screen.findByRole('button', { name: 'Clinical Student · Week 1' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Absence notes (1)' }));
+    expect(await screen.findByText('Saved follow-up')).toBeVisible(); expect(screen.queryByRole('textbox', { name: 'Note' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Save note' })).not.toBeInTheDocument();
+  });
+
   it('does not request records without review permission', async () => {
     vi.spyOn(window, 'fetch').mockImplementation(async input => String(input).includes('/auth/me') ? envelope({ id: 2, roles: ['CLINICAL_SUPERVISOR'], permissions: [{ code: 'attendance.record', scope: 'global' }] }) : Promise.reject(new Error('Administrative API must not be requested')));
     renderWithProviders(<AttendanceMasterPage />, { route: '/attendance' });

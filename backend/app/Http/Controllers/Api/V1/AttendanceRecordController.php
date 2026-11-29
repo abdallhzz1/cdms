@@ -230,6 +230,7 @@ class AttendanceRecordController extends Controller
         $records = AttendanceRecord::query()
             ->whereIn('student_id', $assignments->pluck('student_id')->unique())
             ->whereHas('session', fn ($query) => $query->whereIn('rotation_block_id', $assignments->pluck('rotation_block_id')->unique()))
+            ->withCount('absenceNotes')
             ->with(['session:id,rotation_block_id,training_site_id,session_date', 'recorder:id,name'])->get()
             ->groupBy(fn (AttendanceRecord $row) => implode('|', [
                 $row->student_id, $row->session?->rotation_block_id,
@@ -248,6 +249,7 @@ class AttendanceRecordController extends Controller
         $universityRecords = ClinicalUniversityAttendanceRecord::query()
             ->whereIn('student_id', $assignments->pluck('student_id')->unique())
             ->whereHas('session.lecture', fn ($query) => $query->where('student_group_id', $groupId))
+            ->withCount('absenceNotes')
             ->with(['session:id,clinical_university_lecture_id,session_date,qr_state', 'recorder:id,name'])
             ->get()->keyBy(fn (ClinicalUniversityAttendanceRecord $record) => implode('|', [
                 $record->student_id, $record->session?->clinical_university_lecture_id,
@@ -299,6 +301,7 @@ class AttendanceRecordController extends Controller
                                             $qr = $qrSessions->get($qrKey);
                                             return [
                                                 'date' => $date, 'rotation_block_id' => $assignment->rotation_block_id,
+                                                'record_id' => $record?->id, 'record_type' => 'clinical', 'absence_notes_count' => (int) ($record?->absence_notes_count ?? 0),
                                                 'scheduled' => in_array($date, $scheduled, true),
                                                 'status' => $record?->status, 'check_in_at' => $record?->check_in_at,
                                                 'check_out_at' => $record?->check_out_at, 'recording_source' => $record?->recording_source,
@@ -337,6 +340,7 @@ class AttendanceRecordController extends Controller
                                                 if (!$member && !$record) return null;
                                                 return [
                                                     'date' => $date, 'rotation_block_id' => null, 'lecture_id' => $lecture->id,
+                                                    'record_id' => $record?->id, 'record_type' => 'university', 'absence_notes_count' => (int) ($record?->absence_notes_count ?? 0),
                                                     'lecture_title' => $lecture->title, 'starts_at' => $lecture->starts_at,
                                                     'scheduled' => $member && in_array($date, $lecture->scheduledDates(), true),
                                                     'status' => $record?->status, 'check_in_at' => null, 'check_out_at' => null,

@@ -11,6 +11,7 @@ import { ErrorState } from '@/components/ui/ErrorState';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { Modal } from '@/components/ui/Modal';
 import { SupervisorStudentPhoto } from '@/components/clinical/SupervisorStudentPhoto';
+import { AttendanceAbsenceNotes, type AbsenceNoteRecord } from '@/components/clinical/AttendanceAbsenceNotes';
 
 type Named = { id?: number; code?: string; name?: string; name_ar?: string; name_en?: string | null };
 type Student = { id: number; university_number: string; full_name_ar: string; full_name_en?: string | null; photo_url?: string | null };
@@ -32,7 +33,7 @@ export function organizeAttendanceGroups(groups: AttendanceGroup[]): AttendanceM
   }
   return [...main.values()].map(group => ({ key: group.key, id: group.id, name: group.name, academicYear: group.academicYear, academicLevel: group.academicLevel, subgroups: [...group.subgroupMap.values()].sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true })) })).sort((a, b) => `${a.academicYear?.code ?? ''}:${a.name}`.localeCompare(`${b.academicYear?.code ?? ''}:${b.name}`, undefined, { numeric: true }));
 }
-type Day = { date: string; scheduled: boolean; status: 'present' | 'absent' | 'late' | 'excused' | null; lecture_id?: number; lecture_title?: string; check_in_at?: string | null; check_out_at?: string | null; recording_source?: string | null; is_incomplete?: boolean; note?: string | null; recorded_by?: string | null; qr_session?: { state: string; check_in_opened_at?: string | null; check_in_closed_at?: string | null; check_out_opened_at?: string | null; finalized_at?: string | null } | null; supervisor?: { full_name_ar?: string; full_name_en?: string | null } | null; training_site?: Named | null };
+type Day = AbsenceNoteRecord & { date: string; scheduled: boolean; status: 'present' | 'absent' | 'late' | 'excused' | null; lecture_id?: number; lecture_title?: string; check_in_at?: string | null; check_out_at?: string | null; recording_source?: string | null; is_incomplete?: boolean; note?: string | null; recorded_by?: string | null; qr_session?: { state: string; check_in_opened_at?: string | null; check_in_closed_at?: string | null; check_out_opened_at?: string | null; finalized_at?: string | null } | null; supervisor?: { full_name_ar?: string; full_name_en?: string | null } | null; training_site?: Named | null };
 type StudentWeek = { student_id: number; assigned: boolean; schedule_issue?: 'supervisor_missing' | 'site_missing' | 'no_matching_availability' | null; days: Day[] };
 type Week = { number: number; start_date: string; end_date: string; students: StudentWeek[] };
 type Rotation = { id: number; course?: Named | null; clinical_period?: Named | null; weeks: Week[] };
@@ -122,7 +123,7 @@ function RotationMatrix({
             {tr('الأسبوع', 'Week')} {week.number}
             <small dir="ltr" className="mt-1 block font-normal text-slate-500">{shortDate(week.start_date, ar)}–{shortDate(week.end_date, ar)}</small>
           </th>)}
-          <th className="sticky end-0 z-10 min-w-[74px] border-b border-slate-200 bg-teal-50 p-2 text-center">{tr('مجموع الغياب', 'Total absent')}</th>
+          <th className="sm:sticky end-0 z-10 min-w-[74px] border-b border-slate-200 bg-teal-50 p-2 text-center">{tr('مجموع الغياب', 'Total absent')}</th>
         </tr></thead>
         <tbody>{students.map(student => {
           const absenceTotal = new Set(rotation.weeks.flatMap(week => week.students.find(row => row.student_id === student.id)?.days.filter(day => day.status === 'absent').map(occurrenceKey) ?? [])).size;
@@ -138,7 +139,7 @@ function RotationMatrix({
                 {row?.assigned ? <WeekCell row={row} week={week} student={student} course={rotation.course} ar={ar} tr={tr} onSelect={onSelect} /> : <span className="text-slate-300">—</span>}
               </td>;
             })}
-            <td className="sticky end-0 z-10 bg-white p-2 text-center"><b className={absenceTotal ? 'text-rose-700' : 'text-slate-600'}>{absenceTotal}</b></td>
+            <td className="sm:sticky end-0 z-10 bg-white p-2 text-center"><b className={absenceTotal ? 'text-rose-700' : 'text-slate-600'}>{absenceTotal}</b></td>
           </tr>;
         })}</tbody>
       </table>
@@ -201,6 +202,7 @@ function WeekDetails({ selection, ar, tr }: {
         {qrState && <p className="mt-1 text-slate-500">QR · {qrState}</p>}
         {day.note && <p className="mt-2 whitespace-pre-wrap rounded-lg bg-amber-50 p-2 text-amber-900">{tr('ملاحظة المشرف', 'Supervisor note')}: {day.note}</p>}
         {day.recorded_by && <p className="mt-1 text-slate-400">{tr('سجله', 'Recorded by')} {day.recorded_by}</p>}
+        <AttendanceAbsenceNotes key={`${day.record_type}-${day.record_id}`} day={day} />
       </article>;
     })}
   </div>;

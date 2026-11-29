@@ -452,6 +452,8 @@ Route::prefix('v1')->name('api.v1.')->group(function () {
         Route::get('attendance-records/gaps', [AttendanceRecordController::class, 'gaps'])->middleware('permission:attendance.review');
         Route::post('clinical-sessions', [ClinicalSessionController::class, 'store'])->middleware('permission:attendance.record');
         Route::get('attendance-records', [AttendanceRecordController::class, 'index'])->middleware('permission:attendance.review');
+        Route::get('attendance-records/{kind}/{record}/absence-notes', [\App\Http\Controllers\Api\V1\AttendanceAbsenceNoteController::class, 'index'])->whereIn('kind', ['clinical', 'university'])->whereNumber('record')->middleware('permission:attendance.review');
+        Route::post('attendance-records/{kind}/{record}/absence-notes', [\App\Http\Controllers\Api\V1\AttendanceAbsenceNoteController::class, 'store'])->whereIn('kind', ['clinical', 'university'])->whereNumber('record')->middleware(['permission:attendance.review', 'permission:attendance.note']);
         Route::post('attendance-records', [AttendanceRecordController::class, 'store'])->middleware('permission:attendance.record');
         Route::get('attendance-warnings', [AttendanceWarningController::class, 'index'])->middleware('permission:attendance.review');
         Route::post('attendance-warnings/send', [AttendanceWarningController::class, 'send'])->middleware(['permission:attendance.review', 'permission:attendance.notify', 'throttle:attendance-notification']);

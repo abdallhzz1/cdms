@@ -72,6 +72,12 @@ const en = {
     },
   },
   attendance: {
+    absenceNotes: {
+      title: 'Absence notes', add: 'Add absence note', note: 'Note', save: 'Save note', saving: 'Saving…',
+      hint: 'An internal follow-up note. Attendance remains unchanged.', empty: 'No absence notes yet.',
+      loading: 'Loading notes…', failed: 'Could not complete the request. Please retry.', retry: 'Retry',
+      previous: 'Previous', next: 'Next', unavailable: 'Unavailable user',
+    },
     title: 'Attendance',
     description: 'Student attendance records in hospitals and clinical rounds.',
     createSession: 'Record Attendance Session',
@@ -302,6 +308,7 @@ const en = {
     distribution_override: { description: 'Override distribution constraints' },
     attendance_view: { description: 'View attendance' },
     attendance_record: { description: 'Record attendance' },
+    attendance_note: { description: 'Add absence notes without changing attendance' },
     attendance_excuse: { description: 'Manage excuses' },
     assessment_view: { description: 'View assessment' },
     assessment_create: { description: 'Create assessment' },

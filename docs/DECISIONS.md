@@ -567,3 +567,15 @@ that instruction fails as written on a Windows + Herd setup.
 **Validation and operations:** See `docs/STUDENT_PROFILE.md` for source mapping and checks. Migration `2026_11_29_140000_create_student_profile_notes` is additive; deploy it before the committed frontend assets. Tests use isolated data, not production records.
 
 **Status:** Adopted.
+
+## ADR-038 — Annotate absent records without attendance correction rights
+
+**Date:** 2026-11-29.
+
+**Decision:** At the owner's request, add internal notes to absent days in the comprehensive attendance register. Use a distinct `attendance.note` permission, initially granted to research/teaching assistants and administrative assistants, configurable through the existing matrix. Reading still requires attendance review and record scope. The action does not grant attendance recording or correction.
+
+**Implementation:** Store append-only, attributed notes separately from the attendance and supervisor remark. Recheck absence under a row lock before insertion. Support both clinical training and university lecture records, including finalized registers, without modifying status, recorder, timestamps, QR state or approval. Use an expandable, paginated section inside day details to keep phone/tablet/desktop layouts calm.
+
+**Operations:** Additive migration `2026_11_29_160000_add_attendance_absence_notes` and prebuilt frontend assets are required. See `docs/ATTENDANCE_ABSENCE_NOTES.md` for APIs, scope and verification.
+
+**Status:** Adopted.

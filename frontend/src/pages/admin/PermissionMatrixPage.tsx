@@ -150,6 +150,7 @@ const PERMISSION_LABELS: Record<string, string> = {
   'attendance.view': 'عرض سجل الحضور والغياب',
   'attendance.review': 'مراجعة سجل الحضور الشامل',
   'attendance.record': 'تسجيل حضور الطلبة',
+  'attendance.note': 'إضافة ملاحظات الغياب دون تعديل الحضور',
   'attendance.qr.reopen_finalized': 'إعادة فتح جلسة QR معتمدة',
   'attendance.excuse': 'توثيق أعذار الغياب',
   'attendance.notify': 'إرسال إنذارات الغياب',

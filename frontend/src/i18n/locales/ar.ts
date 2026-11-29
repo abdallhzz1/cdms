@@ -61,6 +61,12 @@ const ar: typeof en = {
     },
   },
   attendance: {
+    absenceNotes: {
+      title: 'ملاحظات الغياب', add: 'إضافة ملاحظة غياب', note: 'الملاحظة', save: 'حفظ الملاحظة', saving: 'جارٍ الحفظ…',
+      hint: 'ملاحظة متابعة داخلية. تبقى حالة الحضور كما هي.', empty: 'لا توجد ملاحظات غياب بعد.',
+      loading: 'جارٍ تحميل الملاحظات…', failed: 'تعذر إكمال الطلب. حاول مجددًا.', retry: 'إعادة المحاولة',
+      previous: 'السابق', next: 'التالي', unavailable: 'مستخدم غير متاح',
+    },
     title: 'الحضور والغياب',
     description: 'سجلات حضور الطلبة في المستشفيات والجولات السريرية.',
     createSession: 'تسجيل جلسة حضور',
@@ -291,6 +297,7 @@ const ar: typeof en = {
     distribution_override: { description: 'تجاوز قيود التوزيع بصلاحية' },
     attendance_view: { description: 'عرض الحضور' },
     attendance_record: { description: 'تسجيل الحضور' },
+    attendance_note: { description: 'إضافة ملاحظات الغياب دون تعديل الحضور' },
     attendance_excuse: { description: 'إدارة الأعذار' },
     assessment_view: { description: 'عرض التقييم' },
     assessment_create: { description: 'إنشاء تقييم' },

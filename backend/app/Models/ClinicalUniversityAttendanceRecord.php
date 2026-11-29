@@ -12,4 +12,5 @@ class ClinicalUniversityAttendanceRecord extends Model
     public function student() { return $this->belongsTo(Student::class); }
     public function subgroup() { return $this->belongsTo(StudentSubgroup::class, 'student_subgroup_id'); }
     public function recorder() { return $this->belongsTo(User::class, 'recorded_by_user_id'); }
+    public function absenceNotes() { return $this->hasMany(AttendanceAbsenceNote::class, 'university_record_id'); }
 }
