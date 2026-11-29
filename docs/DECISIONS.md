@@ -555,3 +555,15 @@ that instruction fails as written on a Windows + Herd setup.
 **Operations and validation:** Run migration `2026_11_29_100000_restore_clinical_feedback_testing`, deploy the rebuilt frontend, and start a new test from the feedback workspace. Restoration is idempotent and covered after the previous cleanup with genuine feedback present, including test submission and deletion. Temporary restoration has no automatic removal date; later removal follows the owner's next instruction.
 
 **Status:** Temporarily adopted by explicit owner instruction; supersedes ADR-035 while enabled.
+
+## ADR-037 — Simplify the staff student profile and retain separate follow-up notes
+
+**Date:** 2026-11-29.
+
+**Decision:** Use a compact identity header and lazy sections for details, courses, training, attendance, files and notes. Preserve existing student editing and signed policy evidence. Recorded GPA/warnings remain recorded values; missing batch data and empty attendance do not acquire invented defaults. Attendance totals come from the complete authorized server query, and enrollment history uses pagination and displays grade workflow state. Current group assignments respect academic year and inclusive validity dates. Multi-site training follows the published schedule DTO.
+
+**Notes:** Add a dedicated note history under existing student view/update permissions and access scope. Retain legacy general text separately. Server authorship, transactional version checks, soft deletion, private responses, and content-free audits protect attribution and concurrent editing. No public student portal receives these notes.
+
+**Validation and operations:** See `docs/STUDENT_PROFILE.md` for source mapping and checks. Migration `2026_11_29_140000_create_student_profile_notes` is additive; deploy it before the committed frontend assets. Tests use isolated data, not production records.
+
+**Status:** Adopted.

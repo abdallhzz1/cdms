@@ -376,6 +376,10 @@ Route::prefix('v1')->name('api.v1.')->group(function () {
                 ->middleware('permission:students.view')->name('documents.download');
             Route::delete('/{student}/documents/{documentId}', [StudentController::class, 'deleteDocument'])
                 ->middleware('permission:students.update')->name('documents.destroy');
+            Route::get('/{student}/notes', [\App\Http\Controllers\Api\V1\StudentProfileNoteController::class, 'index'])->middleware('permission:students.view')->name('notes.index');
+            Route::post('/{student}/notes', [\App\Http\Controllers\Api\V1\StudentProfileNoteController::class, 'store'])->middleware('permission:students.update')->name('notes.store');
+            Route::put('/{student}/notes/{note}', [\App\Http\Controllers\Api\V1\StudentProfileNoteController::class, 'update'])->whereNumber('note')->middleware('permission:students.update')->name('notes.update');
+            Route::delete('/{student}/notes/{note}', [\App\Http\Controllers\Api\V1\StudentProfileNoteController::class, 'destroy'])->whereNumber('note')->middleware('permission:students.update')->name('notes.destroy');
             Route::get('/{student}', [StudentController::class, 'show'])
                 ->middleware('permission:students.view')->name('show');
             Route::put('/{student}', [StudentController::class, 'update'])

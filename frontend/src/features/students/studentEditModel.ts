@@ -4,7 +4,7 @@ export type StudentEditForm = {
   full_name_en: string;
   gender: string;
   academic_level: string;
-  batch_year: number;
+  batch_year: number | '';
   registration_status: string;
   academic_registration_status: string;
   university_email: string;
@@ -23,7 +23,7 @@ export const emptyStudentEditForm: StudentEditForm = {
   full_name_en: '',
   gender: '',
   academic_level: 'fourth',
-  batch_year: 2022,
+  batch_year: '',
   registration_status: 'active',
   academic_registration_status: 'registered',
   university_email: '',
@@ -42,7 +42,6 @@ export function studentEditPath(studentId: string | number): string {
 
 export function buildStudentEditForm(student: Record<string, unknown>): StudentEditForm {
   const academicLevel = String(student.academic_level || 'fourth');
-  const defaultBatchYear = academicLevel === 'fourth' ? 2022 : academicLevel === 'fifth' ? 2021 : 2020;
 
   return {
     university_number: String(student.university_number || ''),
@@ -50,10 +49,10 @@ export function buildStudentEditForm(student: Record<string, unknown>): StudentE
     full_name_en: String(student.full_name_en || ''),
     gender: String(student.gender || ''),
     academic_level: academicLevel,
-    batch_year: Number(student.batch_year || defaultBatchYear),
+    batch_year: student.batch_year != null && student.batch_year !== '' ? Number(student.batch_year) : '',
     registration_status: String(student.registration_status || 'active'),
     academic_registration_status: String(student.academic_registration_status || 'registered'),
-    university_email: String(student.university_email || ''),
+    university_email: String(student.resolved_university_email || student.university_email || ''),
     phone: String(student.phone || ''),
     gpa: student.gpa !== null && student.gpa !== undefined ? String(student.gpa) : '',
     warning_count: Number(student.warning_count || 0),
@@ -73,10 +72,10 @@ export function buildStudentUpdatePayload(form: StudentEditForm) {
     full_name_en: form.full_name_en.trim(),
     gender: form.gender || null,
     academic_level: form.academic_level,
-    batch_year: Number(form.batch_year),
+    batch_year: form.batch_year === '' ? null : Number(form.batch_year),
     registration_status: form.registration_status,
     academic_registration_status: form.academic_registration_status,
-    university_email: form.university_email.trim() || `${form.university_number.trim()}@students.hebron.edu`,
+    university_email: form.university_email.trim() || null,
     phone: form.phone.trim(),
     gpa: form.gpa !== '' ? Number(form.gpa) : null,
     warning_count: Number(form.warning_count || 0),

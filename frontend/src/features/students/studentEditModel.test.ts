@@ -80,7 +80,7 @@ describe('student edit model', () => {
       batch_year: 2022,
       registration_status: 'active',
       academic_registration_status: 'registered',
-      university_email: '22011001@students.hebron.edu',
+      university_email: null,
       phone: '',
       gpa: null,
       warning_count: 0,
@@ -89,5 +89,11 @@ describe('student edit model', () => {
       group_registration_cycle_id: null,
       main_group_code: null,
     });
+  });
+
+  it('does not invent a missing batch year or an email domain when editing a student', () => {
+    const form = buildStudentEditForm({ full_name_ar: 'طالب', university_number: '22310502', academic_level: 'fourth', batch_year: null });
+    expect(form.batch_year).toBe('');
+    expect(buildStudentUpdatePayload(form)).toMatchObject({ batch_year: null, university_email: null });
   });
 });

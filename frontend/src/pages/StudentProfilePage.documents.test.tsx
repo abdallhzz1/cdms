@@ -26,7 +26,7 @@ it('fetches student documents using the logged-in session and shows download err
     throw new Error(`Unexpected request: ${url}`);
   });
   renderWithProviders(<Routes><Route path="/students/:id" element={<StudentProfilePage />} /></Routes>, { route: '/students/7' });
-  await userEvent.click(await screen.findByRole('button', { name: /Documents/ }));
+  await userEvent.click(await screen.findByRole('tab', { name: /Documents/ }));
   expect(screen.queryByRole('link', { name: /Preview/ })).not.toBeInTheDocument();
   await userEvent.click(screen.getByRole('button', { name: 'Download Private attachment' }));
   await waitFor(() => expect(downloadOptions?.credentials).toBe('include'));

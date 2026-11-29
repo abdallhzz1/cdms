@@ -319,14 +319,19 @@ class StudentController extends Controller
     public function show(Student $student): JsonResponse
     {
         $this->authorizeStudentAccess($student);
+        $yearId = $student->academic_year_id ?: \App\Models\AcademicYear::where('is_current', true)->orderByDesc('id')->value('id');
+        $currentGroups = $student->groupAssignments()
+            ->when($yearId, fn ($q) => $q->where('academic_year_id', $yearId))
+            ->where(fn ($q) => $q->whereNull('valid_from')->orWhereDate('valid_from', '<=', today()))
+            ->where(fn ($q) => $q->whereNull('valid_until')->orWhereDate('valid_until', '>=', today()))
+            ->with('group', 'subgroup')->orderByDesc('academic_year_id')->orderByDesc('valid_from')->orderByDesc('id')->get();
+        $student->setRelation('currentGroupAssignments', $currentGroups);
 
         return ApiResponse::success(
             new StudentResource(
                 $student->load(
                     'academicYear',
                     'academicAdvisor',
-                    'currentGroupAssignments.group',
-                    'currentGroupAssignments.subgroup',
                     'groupRegistrationRosters.group',
                     'policyAssignments.campaign.document',
                 )

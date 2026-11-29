@@ -1,0 +1,7 @@
+/* Keep profile forms readable and prevent iOS focus zoom despite global font inheritance. */
+.student-profile input:not([type='checkbox']):not([type='file']),
+.student-profile select,
+.student-profile textarea {
+  font-size: 16px;
+  line-height: 1.6;
+}

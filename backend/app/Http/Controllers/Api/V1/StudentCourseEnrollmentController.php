@@ -16,7 +16,7 @@ class StudentCourseEnrollmentController extends Controller
 
     public function index(Request $request): JsonResponse
     {
-        $query = StudentCourseEnrollment::with(['student:id,university_number,full_name_ar,full_name_en', 'course:id,code,name_ar,name_en', 'academicYear:id,code,name']);
+        $query = StudentCourseEnrollment::with(['student:id,university_number,full_name_ar,full_name_en', 'course:id,code,name_ar,name_en', 'academicYear:id,code']);
         $query->whereIn('student_id', $this->applyStudentAccessScope(Student::query())->select('students.id'));
         $query->whereHas('course', fn ($course) => $this->applyCourseAccessScope($course));
 
