@@ -543,3 +543,15 @@ that instruction fails as written on a Windows + Herd setup.
 **Validation:** Regression checks exercise removed routes, clean-install schema, removal of existing test data/grants, repeat cleanup and preservation of real student feedback and marks. Rebuild and publish the frontend after running the cleanup migration.
 
 **Status:** Adopted by explicit owner instruction.
+
+## ADR-036 — Temporarily restore staff testing for a department demonstration
+
+**Date:** 2026-11-29.
+
+**Decision:** At the owner's explicit request, restore the staff student testing feature from ADR-034 for a department demonstration. Preserve both earlier migrations as deployment history and add a forward restoration migration after ADR-035's cleanup. Reuse the original isolated schema and grants; do not restore previously deleted test runs or modify real student feedback or grades.
+
+**Access and isolation:** Administrative assistants receive the same two configurable test/cleanup permissions. Staff tests still require authenticated permission, creator ownership, an unexpired eight-hour session and student/course/cohort scope. The shared student screen shows actual published assessments; replies and cleanup operate only on separate test tables. Public student OTP and genuine reporting remain unchanged.
+
+**Operations and validation:** Run migration `2026_11_29_100000_restore_clinical_feedback_testing`, deploy the rebuilt frontend, and start a new test from the feedback workspace. Restoration is idempotent and covered after the previous cleanup with genuine feedback present, including test submission and deletion. Temporary restoration has no automatic removal date; later removal follows the owner's next instruction.
+
+**Status:** Temporarily adopted by explicit owner instruction; supersedes ADR-035 while enabled.
