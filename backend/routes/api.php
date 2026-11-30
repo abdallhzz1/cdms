@@ -1036,6 +1036,8 @@ Route::prefix('v1')->name('api.v1.')->group(function () {
             ->middleware('permission:assessment.create');
         Route::post('operational/my-supervisor-mini-osce', [SupervisorController::class, 'recordMiniOsce'])
             ->middleware('permission:assessment.create');
+        Route::post('operational/my-supervisor-mini-osce-batches', [SupervisorController::class, 'recordMiniOsceBatch'])
+            ->middleware('permission:assessment.create');
         Route::get('operational/my-supervisor-osce/groups', [SupervisorController::class, 'osceGroups'])
             ->middleware('permission:assessment.create');
         Route::get('operational/my-supervisor-osce', [SupervisorController::class, 'osceRoster'])

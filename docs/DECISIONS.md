@@ -579,3 +579,15 @@ that instruction fails as written on a Windows + Herd setup.
 **Operations:** Additive migration `2026_11_29_160000_add_attendance_absence_notes` and prebuilt frontend assets are required. See `docs/ATTENDANCE_ABSENCE_NOTES.md` for APIs, scope and verification.
 
 **Status:** Adopted.
+
+## ADR-039 — Separate weekly submission from atomic Mini OSCE group submission
+
+**Date:** 2026-11-30.
+
+**Decision:** At the owner's request, place weekly assessment submission before Mini OSCE entry, and replace per-student Mini OSCE saves with one group submission below its inputs. Keep both actions independent, including when the weekly marks are already submitted.
+
+**Integrity:** The new batch endpoint reuses the existing single-mark rules, verifies the complete eligible subgroup, and commits all marks/audits together or rolls them all back. Permission, ownership, current distribution, checkpoint eligibility, score limits and locked grade records remain authoritative. The frontend requires all marks and verifies every persisted value after submission. Existing formulas and the two configured Mini OSCE modes do not change.
+
+**Operations:** No database migration. Rebuild route cache and deploy the committed production assets. See `docs/CLINICAL_GRADE_PLAN.md` for API and validation details.
+
+**Status:** Adopted.

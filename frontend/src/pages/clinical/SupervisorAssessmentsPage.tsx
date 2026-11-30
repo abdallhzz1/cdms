@@ -19,6 +19,8 @@ const labels: Record<string, { ar: string; en: string }> = {
 };
 const entryMaxFor = (group: SupervisorGroup, template: AssessmentTemplate) => group.clinicalEntryMaxScore ?? Number(template.total_score);
 const periodKeyFor = (group: SupervisorGroup) => `${group.academicYear}:${group.clinicalPeriodAr}`;
+const miniStudentsFor = (group: SupervisorGroup) => group.students.filter(student => group.miniOsceMode === 'legacy' || group.miniAssignmentIds?.[student.id]);
+const validMiniScore = (value: string, max: number) => value.trim() !== '' && Number.isFinite(Number(value)) && Number(value) >= 0 && Number(value) <= max && Math.abs(Number(value) * 100 - Math.round(Number(value) * 100)) < 1e-7;
 type AssessmentSlot = { key: string; number: number; startDate: string; endDate: string; groups: SupervisorGroup[] };
 const preferCurrent = <T extends { startDate: string; endDate: string }>(items: T[], date: string): T | undefined =>
   items.filter(item => item.startDate <= date && date <= item.endDate).sort((a, b) => b.startDate.localeCompare(a.startDate))[0]
@@ -52,8 +54,33 @@ function AssessmentStudentRow({ student, group, template, existing, score, disab
   </div>;
 }
 
+function MiniOsceGroup({ group, drafts, savedFor, pending, onChange, onSubmit }: {
+  group: SupervisorGroup; drafts: Record<string, string>; savedFor: (studentId: number) => { score: number | string } | undefined;
+  pending: boolean; onChange: (key: string, value: string) => void; onSubmit: () => void;
+}) {
+  const { t, locale } = useI18n(); const ar = locale === 'ar';
+  const label = (key: string) => t(`supervisorMiniGroup.${key}`);
+  const students = miniStudentsFor(group);
+  const valid = students.length > 0 && students.every(student => validMiniScore(drafts[`${group.key}:${student.id}`] ?? '', group.miniOsceMaxScore));
+  const changed = students.some(student => { const saved = savedFor(student.id); return !saved || Number(saved.score) !== Number(drafts[`${group.key}:${student.id}`]); });
+  return <section aria-label={label('title')} className="border-t border-teal-100 bg-teal-50/40 p-3 sm:p-4">
+    <h3 className="text-xs font-black text-teal-900">{label('title')} — {label('outOf')} {group.miniOsceMaxScore}</h3>
+    <div className="mt-3 grid gap-2 sm:grid-cols-2">{students.map(student => {
+      const key = `${group.key}:${student.id}`;
+      return <label key={student.id} className="flex min-w-0 flex-wrap items-center gap-2 rounded-xl bg-white p-3">
+        <span className="min-w-0 flex-1 break-words text-xs font-bold">{studentName(student, ar)}</span>
+        <span className="flex shrink-0 items-center gap-2"><input aria-label={`${label('title')} ${studentName(student, ar)}`} type="number" min="0" max={group.miniOsceMaxScore} step="0.01" value={drafts[key] ?? ''} disabled={pending} onChange={event => onChange(key, event.target.value)} style={{ fontSize: 16 }} className="h-11 w-20 rounded-lg border border-slate-200 px-2 text-center disabled:opacity-50"/><bdi dir="ltr" className="text-xs">/ {group.miniOsceMaxScore}</bdi></span>
+      </label>;
+    })}</div>
+    <footer className="mt-3 flex flex-wrap items-center justify-between gap-3 border-t border-teal-100 pt-3">
+      <p className="text-xs leading-6 text-slate-600">{!valid ? `${label('incomplete')} 0–${group.miniOsceMaxScore}.` : changed ? label('ready') : label('submitted')}</p>
+      <Button size="sm" disabled={!valid || !changed} isLoading={pending} onClick={onSubmit} className="min-h-11 w-full justify-center sm:w-auto"><Save className="h-4 w-4" />{valid && !changed ? label('submitted') : label('submit')}</Button>
+    </footer>
+  </section>;
+}
+
 export function SupervisorAssessmentsPage() {
-  const { user, can } = useAuth(); const { locale } = useI18n(); const ar = locale === 'ar'; const tr = (a: string, e: string) => ar ? a : e; const queryClient = useQueryClient(); const [params] = useSearchParams();
+  const { user, can } = useAuth(); const { locale, t } = useI18n(); const ar = locale === 'ar'; const tr = (a: string, e: string) => ar ? a : e; const queryClient = useQueryClient(); const [params] = useSearchParams();
   const isSupervisor = (user?.roles ?? []).some(role => String(role).toUpperCase() === 'CLINICAL_SUPERVISOR');
   const workspace = useQuery({ queryKey: workspaceQueryKey, queryFn: () => apiFetch<Workspace>('/operational/my-supervisor-workspace'), enabled: isSupervisor && can('supervisor.workspace.view') && can('assessment.create') });
   const groups = useMemo(() => groupSupervisorAssignments(workspace.data?.assignments ?? [], true), [workspace.data?.assignments]);
@@ -130,17 +157,22 @@ export function SupervisorAssessmentsPage() {
   });
   const miniSave = useMutation({
     onMutate: () => setNotice(''),
-    mutationFn: async ({group, student, score}: {group:SupervisorGroup;student:Student;score:number}) => {
-      await apiFetch('/operational/my-supervisor-mini-osce', { method: 'POST', body: { assignment_id: group.miniAssignmentIds?.[student.id] ?? group.assignmentId, student_id: student.id, score } });
+    mutationFn: async (group: SupervisorGroup) => {
+      const students = miniStudentsFor(group);
+      if (!students.length || students.some(student => !validMiniScore(miniDrafts[`${group.key}:${student.id}`] ?? '', group.miniOsceMaxScore))) throw new ApiError(t('supervisorMiniGroup.incomplete'), 422);
+      const scores = students.map(student => ({ assignment_id: group.miniAssignmentIds?.[student.id] ?? group.studentAssignmentIds[student.id], student_id: student.id, score: Number(miniDrafts[`${group.key}:${student.id}`]) }));
+      const receipt = await apiFetch<{ scores: Array<{ student_id: number; assignment_id: number; score: number; max_score: number }> }>('/operational/my-supervisor-mini-osce-batches', { method: 'POST', body: { assignment_id: group.assignmentId, scores } });
       const fresh = await apiFetch<Workspace>('/operational/my-supervisor-workspace');
-      const confirmed = miniOsceForGroup(fresh.mini_osce_scores ?? [], group, student.id);
       queryClient.setQueryData(workspaceQueryKey, fresh);
-      if (!confirmed || Math.abs(Number(confirmed.score) - score) >= 0.001) throw new ApiError(tr(
-        'تعذر تأكيد ظهور علامة الميني أوسكي. قد تكون حُفظت؛ حدّث الصفحة وتحقق قبل إعادة الحفظ.',
-        'Could not verify the mini OSCE mark. It may be saved; refresh and check before retrying.',
-      ), 409);
+      const confirmed = receipt.scores?.length === scores.length && scores.every(row => {
+        const saved = miniOsceForGroup(fresh.mini_osce_scores ?? [], group, row.student_id);
+        const acknowledged = receipt.scores.find(item => item.student_id === row.student_id && item.assignment_id === row.assignment_id);
+        return saved && acknowledged && Math.abs(Number(saved.score) - row.score) < 0.001
+          && Math.abs(Number(acknowledged.score) - row.score) < 0.001 && Number(saved.max_score) === Number(acknowledged.max_score);
+      });
+      if (!confirmed) throw new ApiError(t('supervisorMiniGroup.verificationFailed'), 409);
     },
-    onSuccess: () => setNotice(tr('تأكد حفظ علامة الميني أوسكي للفترة.', 'Mini OSCE mark verified for the period.')),
+    onSuccess: () => setNotice(t('supervisorMiniGroup.verified')),
     onError: async () => { await queryClient.invalidateQueries({ queryKey: workspaceQueryKey }); },
   });
   if (!isSupervisor) return <ErrorState title={tr('تقييمات المشرف', 'Supervisor assessments')} message={tr('هذه الشاشة مخصصة للمشرف السريري.', 'This page is for clinical supervisors.')} />;
@@ -166,6 +198,7 @@ export function SupervisorAssessmentsPage() {
         const groupFuture = futureWeek || (week === 0 && group.startDate > today());
         const template = group.students.map(student => studentTemplate(group, student)).find(Boolean);
         const pending = pendingStudents(group);
+        const hasMini = group.miniOsceMaxScore > 0 && miniStudentsFor(group).length > 0;
         const pendingCount = pending.length;
         const fullySubmitted = pendingCount === 0;
         const completed = group.students.length - pendingCount + pending.filter(student => validScoreFor(group, student)).length;
@@ -184,9 +217,9 @@ export function SupervisorAssessmentsPage() {
           {!template ? <p className="p-5 text-sm font-bold text-amber-700">{tr('لا يوجد نموذج تقييم معتمد لهذا المساق والدفعة.', 'No approved assessment template exists for this course and cohort.')}</p> : <>
             <div className="hidden grid-cols-[minmax(0,1fr)_150px] gap-3 border-b border-slate-100 bg-slate-50 px-4 py-2.5 text-[10px] font-black text-slate-500 lg:grid"><span>{tr('الطالب والحالة', 'Student and status')}</span><span className="text-center">{tr('العلامة', 'Score')}</span></div>
             <div className="divide-y divide-slate-100">{group.students.map(student => { const key = `${group.key}:${week}:${student.id}`; const existing = existingFor(group, student.id); const studentForm = studentTemplate(group, student); return studentForm ? <AssessmentStudentRow key={student.id} student={student} group={group} template={studentForm} existing={existing} score={scores[key] ?? ''} disabled={groupFuture || ['submitted', 'approved'].includes(existing?.status ?? '')} ar={ar} onScoreChange={value => setScores(current => ({ ...current, [key]: value }))}/> : <p key={student.id} className="px-4 py-3 text-xs font-bold text-amber-700">{studentName(student, ar)} · {tr('لا يوجد نموذج تقييم معتمد', 'No approved assessment template')}</p>; })}</div>
-            {group.miniOsceMaxScore > 0 && (group.miniOsceMode === 'legacy' || Object.keys(group.miniAssignmentIds ?? {}).length > 0) && <div className="border-t border-teal-100 bg-teal-50/40 p-3 sm:p-4"><h3 className="text-xs font-black text-teal-900">{tr(`ميني أوسكي — من ${group.miniOsceMaxScore}`, `Mini OSCE — out of ${group.miniOsceMaxScore}`)}</h3><div className="mt-2 grid gap-2 sm:grid-cols-2">{group.students.filter(student => group.miniOsceMode === 'legacy' || group.miniAssignmentIds?.[student.id]).map(student => { const key = `${group.key}:${student.id}`; const value = miniDrafts[key] ?? ''; const saved = savedMiniFor(group, student.id); const invalid = value === '' || !Number.isFinite(Number(value)) || Number(value) < 0 || Number(value) > group.miniOsceMaxScore; return <div key={student.id} className="flex flex-wrap items-center gap-2 rounded-xl bg-white p-2"><span className="min-w-0 flex-1 break-words text-xs font-bold">{studentName(student, ar)}</span><input aria-label={`${tr('ميني أوسكي', 'Mini OSCE')} ${studentName(student, ar)}`} type="number" min="0" max={group.miniOsceMaxScore} step="0.01" value={value} onChange={event => setMiniDrafts(current => ({...current,[key]:event.target.value}))} className="h-9 w-16 rounded-lg border border-slate-200 px-1 text-center text-xs"/><span className="text-xs">/{group.miniOsceMaxScore}</span><button type="button" disabled={invalid || miniSave.isPending || (saved != null && Number(saved.score) === Number(value))} onClick={() => miniSave.mutate({group,student,score:Number(value)})} className="rounded-lg bg-teal-700 px-2 py-2 text-xs font-bold text-white disabled:opacity-40">{tr('حفظ', 'Save')}</button></div>; })}</div></div>}
           </>}
-          <footer aria-label={tr('إرسال تقييم المجموعة', 'Group submission')} className={`${visibleGroups.length === 1 ? 'fixed inset-x-0 bottom-0 z-30 border-teal-200 bg-white/95 shadow-[0_-8px_24px_rgba(15,23,42,0.1)] backdrop-blur lg:static lg:border-teal-100 lg:bg-slate-50/70 lg:shadow-none lg:backdrop-blur-none' : 'border-teal-100 bg-slate-50/70'} border-t px-3 py-2.5 pb-[calc(0.625rem+env(safe-area-inset-bottom))] lg:flex lg:items-center lg:justify-between lg:gap-3 lg:px-4 lg:py-3`}><p className={`mb-1.5 line-clamp-2 text-[11px] font-bold leading-4 lg:mb-0 lg:line-clamp-none ${disabledReason ? 'text-slate-600' : 'text-teal-800'}`}>{disabledReason || tr('كل العلامات جاهزة. راجعها ثم أرسل تقييم المجموعة.', 'All scores are ready. Review them before submitting the group.')}</p><Button size="sm" disabled={!template || !groupComplete(group)} isLoading={save.isPending && save.variables?.key === group.key} onClick={() => save.mutate(group)} className="min-h-11 w-full justify-center lg:min-h-0 lg:w-auto"><Save className="h-3.5 w-3.5"/>{fullySubmitted ? tr('تم إرسال تقييم المجموعة', 'Group assessment submitted') : pendingCount < group.students.length ? tr(`إرسال ${pendingCount} تقييم جديد`, `Submit ${pendingCount} new assessment${pendingCount === 1 ? '' : 's'}`) : tr('إرسال تقييم المجموعة', 'Submit group assessment')}</Button></footer>
+          <footer aria-label={tr('إرسال تقييم المجموعة', 'Group submission')} className={`${visibleGroups.length === 1 && !hasMini ? 'fixed inset-x-0 bottom-0 z-30 border-teal-200 bg-white/95 shadow-[0_-8px_24px_rgba(15,23,42,0.1)] backdrop-blur lg:static lg:border-teal-100 lg:bg-slate-50/70 lg:shadow-none lg:backdrop-blur-none' : 'border-teal-100 bg-slate-50/70'} border-t px-3 py-2.5 pb-[calc(0.625rem+env(safe-area-inset-bottom))] lg:flex lg:items-center lg:justify-between lg:gap-3 lg:px-4 lg:py-3`}><p className={`mb-1.5 line-clamp-2 text-[11px] font-bold leading-4 lg:mb-0 lg:line-clamp-none ${disabledReason ? 'text-slate-600' : 'text-teal-800'}`}>{disabledReason || tr('كل العلامات جاهزة. راجعها ثم أرسل تقييم المجموعة.', 'All scores are ready. Review them before submitting the group.')}</p><Button size="sm" disabled={!template || !groupComplete(group)} isLoading={save.isPending && save.variables?.key === group.key} onClick={() => save.mutate(group)} className="min-h-11 w-full justify-center lg:min-h-0 lg:w-auto"><Save className="h-3.5 w-3.5"/>{fullySubmitted ? tr('تم إرسال تقييم المجموعة', 'Group assessment submitted') : pendingCount < group.students.length ? tr(`إرسال ${pendingCount} تقييم جديد`, `Submit ${pendingCount} new assessment${pendingCount === 1 ? '' : 's'}`) : tr('إرسال تقييم المجموعة', 'Submit group assessment')}</Button></footer>
+          {template && hasMini && <MiniOsceGroup group={group} drafts={miniDrafts} savedFor={studentId => savedMiniFor(group, studentId)} pending={miniSave.isPending} onChange={(key, value) => setMiniDrafts(current => ({ ...current, [key]: value }))} onSubmit={() => miniSave.mutate(group)} />}
         </section>;
       })}</div>
     </>}

@@ -653,6 +653,58 @@ class SupervisorController extends Controller
             'student_id' => ['required', 'integer', 'exists:students,id'],
             'score' => ['required', 'numeric', 'min:0'],
         ]);
+
+        return ApiResponse::success($this->saveMiniOsceMark($person, $data));
+    }
+
+    public function recordMiniOsceBatch(Request $request): JsonResponse
+    {
+        [, $person] = $this->supervisorIdentity($request);
+        $data = $request->validate([
+            'assignment_id' => ['required', 'integer'],
+            'scores' => ['required', 'array', 'min:1', 'max:200'],
+            'scores.*.assignment_id' => ['required', 'integer'],
+            'scores.*.student_id' => ['required', 'integer', 'distinct', 'exists:students,id'],
+            'scores.*.score' => ['required', 'numeric', 'decimal:0,2', 'min:0'],
+        ]);
+        $reference = $this->ownedCurrentAssignment($person, (int) $data['assignment_id']);
+        $reference->loadMissing('rotationBlock.rotation.course.assessmentComponents');
+        $component = $reference->rotationBlock?->rotation?->course?->assessmentComponents?->firstWhere('code', 'clinical');
+        $scores = DB::transaction(function () use ($reference, $component, $data, $person) {
+            $this->lockCurrentAssessmentVersion($reference->distribution_version_id);
+            $candidates = $component?->assessment_frequency === 'period'
+                ? $this->periodAssignments($reference) : $this->assignmentGroupQuery($reference)->get();
+            if (in_array($component?->mini_osce_mode, ['weekly_average', 'direct'], true)) {
+                $rotation = $reference->rotationBlock->rotation;
+                $service = app(\App\Services\CourseMiniOsce::class);
+                $current = $service->assignments($rotation->course_id, $rotation->academic_year_id, $candidates->pluck('student_id')->unique()->all());
+                $eligible = $component->mini_osce_mode === 'direct' ? $service->checkpointAssignments($current)
+                    : $service->assignmentsAtWeek($current, 12)->unique('student_id');
+                $candidates = $candidates->whereIn('id', $eligible->pluck('id'));
+            }
+            $expected = $candidates->pluck('student_id')->map(fn ($id) => (int) $id)->unique()->sort()->values()->all();
+            $received = collect($data['scores'])->pluck('student_id')->map(fn ($id) => (int) $id)->sort()->values()->all();
+            if (! $expected || $expected !== $received) {
+                throw ValidationException::withMessages(['scores' => [__('mini_osce_group.complete_group')]]);
+            }
+            // All students are locked in a consistent order; nested single-mark
+            // transactions and their audits roll back with the entire batch.
+            DB::table('students')->whereIn('id', $expected)->orderBy('id')->lockForUpdate()->get();
+
+            return collect($data['scores'])->sortBy('student_id')->map(function ($row) use ($candidates, $person) {
+                abort_unless($candidates->contains(fn ($candidate) => (int) $candidate->id === (int) $row['assignment_id']
+                    && (int) $candidate->student_id === (int) $row['student_id']), 403);
+
+                return ['student_id' => (int) $row['student_id'], 'assignment_id' => (int) $row['assignment_id'],
+                    ...$this->saveMiniOsceMark($person, $row)];
+            })->values();
+        });
+
+        return ApiResponse::success(['scores' => $scores]);
+    }
+
+    private function saveMiniOsceMark(Person $person, array $data): array
+    {
         $assignment = $this->ownedCurrentAssignment($person, (int) $data['assignment_id']);
         $assignment->loadMissing('rotationBlock.rotation.course.assessmentComponents');
         $miniComponent = $assignment->rotationBlock?->rotation?->course?->assessmentComponents?->firstWhere('code', 'clinical');
@@ -682,7 +734,7 @@ class SupervisorController extends Controller
                 if ($old && ($old->superseded_at || (int) $old->entered_by_person_id !== (int) $person->id)) throw ValidationException::withMessages(['score' => ['توجد علامة سابقة تتطلب مراجعة إدارة التقييمات.']]);
                 DB::table('clinical_mini_osce_scores')->updateOrInsert($key, ['entered_by_person_id' => $person->id, 'score' => round((float) $data['score'], 2), 'max_score' => $max, 'created_at' => $old?->created_at ?? now(), 'updated_at' => now()]);
                 AuditLog::create(['user_id' => auth()->id(), 'action' => 'grade.mini_osce.recorded', 'entity_type' => \App\Models\Course::class, 'entity_id' => $rotation->course_id, 'changes' => [...$key, 'previous' => $old?->score, 'current' => $data['score'], 'mode' => $miniComponent->mini_osce_mode]]);
-                return ApiResponse::success(['score' => round((float) $data['score'], 2), 'max_score' => $max]);
+                return ['score' => round((float) $data['score'], 2), 'max_score' => $max];
             });
         }
         $periodAssignments = $this->periodAssignments($assignment);
@@ -747,7 +799,7 @@ class SupervisorController extends Controller
             ]);
         });
 
-        return ApiResponse::success(['score' => round((float) $data['score'], 2), 'max_score' => $max]);
+        return ['score' => round((float) $data['score'], 2), 'max_score' => $max];
     }
 
     /** A final OSCE mark belongs to a course/year grade entry, never to a weekly assessment. */

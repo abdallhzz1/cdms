@@ -122,3 +122,11 @@ and assignment IDs. A failed check rolls back everything. This is an explicit,
 audited recovery of an unchanged assignment, not automatic reuse of a former
 supervisor's mark after reassignment. Mini-OSCE scores are not changed by this
 command.
+
+## Supervisor Mini OSCE group submission (2026-11-30)
+
+In the supervisor assessment screen, the weekly/period assessment submission is above the Mini OSCE section, including on phones. Mini OSCE has one submission button below all eligible students instead of individual save buttons. Drafts remain separate from weekly marks, and previously saved Mini OSCE marks populate their fields. The button requires valid marks for all eligible students and at least one changed/unrecorded mark. Zero is a valid mark. Failed requests retain drafts.
+
+`POST /api/v1/operational/my-supervisor-mini-osce-batches` takes a reference `assignment_id` and `scores[]` containing each student's own `assignment_id`, `student_id`, and `score`. The supervisor identity, `assessment.create` permission, current published assignment, exact eligible group membership, checkpoints and score/grade locks are enforced server-side. Mixed student cohort years do not split a subgroup. The version and student rows are locked; all Mini OSCE upserts and existing per-mark audits share one transaction. Missing/duplicate/foreign students, invalid scores, locked grade entries or obsolete distributions abort the whole group. The single-mark endpoint retains its existing contract through a shared private save operation.
+
+After submission the screen verifies the receipt and fetches the workspace to confirm every mark and denominator before showing success. Weekly assessment records and all existing Mini OSCE modes, checkpoints and grade calculations remain unchanged. No new schema or permission migration is required; clear/rebuild route caches and deploy the prebuilt frontend assets. Verification uses isolated backend fixtures and synthetic phone/tablet/desktop browser sessions, not production marks.

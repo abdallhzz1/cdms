@@ -272,18 +272,61 @@ describe('clinical supervisor workspace',()=>{
   it('verifies mini OSCE from a fresh workspace before showing saved',async()=>{
     document.cookie='XSRF-TOKEN=test; path=/';
     const assignment={...workspace.assignments[0],rotation_block:{...workspace.assignments[0].rotation_block,rotation:{...workspace.assignments[0].rotation_block.rotation,course:{...workspace.assignments[0].rotation_block.rotation.course,assessment_components:[{code:'clinical',max_score:20,entry_max_score:10,assessment_frequency:'period',mini_osce_max_score:5}]}}}};
-    let saved=false;
+    let saved=false; let exposeSaved=false;
     vi.spyOn(window,'fetch').mockImplementation(async(input,init)=>{
       const url=String(input);
       if(url.includes('/auth/me'))return envelope(user);
-      if(url.includes('/my-supervisor-workspace'))return envelope({...workspace,assignments:[assignment],mini_osce_scores:saved?[{student_id:7,rotation_block_id:4,distribution_version_id:3,score:4,max_score:5}]:[]});
-      if(url.includes('/my-supervisor-mini-osce')&&init?.method==='POST'){saved=true;return envelope({score:4,max_score:5});}
+      if(url.includes('/my-supervisor-workspace'))return envelope({...workspace,assignments:[assignment],mini_osce_scores:saved&&exposeSaved?[{student_id:7,rotation_block_id:4,distribution_version_id:3,score:4,max_score:5}]:[]});
+      if(url.includes('/my-supervisor-mini-osce')&&init?.method==='POST'){saved=true;return envelope({scores:[{student_id:7,assignment_id:21,score:4,max_score:5}]});}
       throw new Error(`Unmocked ${url} ${init?.method}`);
     });
     renderWithProviders(<SupervisorAssessmentsPage/>,{route:'/supervisor/assessments?week=0'});
     await userEvent.type(await screen.findByRole('spinbutton',{name:'Mini OSCE Clinical Student'}),'4');
-    await userEvent.click(screen.getByRole('button',{name:'Save'}));
-    expect(await screen.findByText('Mini OSCE mark verified for the period.')).toBeVisible();
+    await userEvent.click(screen.getByRole('button',{name:'Submit group Mini OSCE'}));
+    expect(await screen.findByText(/Could not verify every Mini OSCE mark/)).toBeVisible();
+    expect(screen.queryByText('Mini OSCE marks verified for the whole group.')).not.toBeInTheDocument();
+    expect(screen.getByRole('spinbutton',{name:'Mini OSCE Clinical Student'})).toHaveValue(4);
+    exposeSaved=true; await userEvent.click(screen.getByRole('button',{name:'Submit group Mini OSCE'}));
+    expect(await screen.findByText('Mini OSCE marks verified for the whole group.')).toBeVisible();
+  });
+
+  it('places weekly submission before mini OSCE and submits all eligible mini marks together without changing submitted weekly assessments',async()=>{
+    document.cookie='XSRF-TOKEN=test; path=/';
+    const base = workspace.assignments[0];
+    const component = {code:'clinical',max_score:20,entry_max_score:10,assessment_frequency:'weekly',mini_osce_mode:'weekly_average',mini_osce_max_score:5};
+    const assignments = [7,8].map((studentId,index)=>({...base,id:21+index,mini_osce_eligible:true,student:{...base.student,id:studentId,full_name_en:index?'Second Student':'Clinical Student'},evaluation_weeks:[{number:12,start_date:'2026-11-15',end_date:'2026-11-21'}],rotation_block:{...base.rotation_block,from_week:12,to_week:12,rotation:{...base.rotation_block.rotation,course:{...base.rotation_block.rotation.course,assessment_components:[component]}}}}));
+    const assessments=assignments.map((assignment,index)=>({id:100+index,student_id:assignment.student.id,student_clinical_assignment_id:assignment.id,evaluation_week:12,assessment_kind:'weekly',score:9.5,max_score:10,status:'submitted'}));
+    let fail=true; let minis:any[]=[{student_id:7,rotation_block_id:4,distribution_version_id:3,score:4,max_score:5}]; const writes:any[]=[];
+    vi.spyOn(window,'fetch').mockImplementation(async(input,init)=>{
+      const url=String(input);
+      if(url.includes('/auth/me'))return envelope(user);
+      if(url.includes('/my-supervisor-workspace'))return envelope({...workspace,assignments,assessments,mini_osce_scores:minis});
+      if(url.endsWith('/my-supervisor-mini-osce-batches')&&init?.method==='POST'){
+        const payload=JSON.parse(String(init.body)); writes.push(payload);
+        if(fail)return envelope(null,503);
+        minis=payload.scores.map((row:any)=>({...row,distribution_version_id:3,rotation_block_id:4,max_score:5}));
+        return envelope({scores:payload.scores.map((row:any)=>({...row,max_score:5}))});
+      }
+      throw new Error(`Unexpected request ${url} ${init?.method}`);
+    });
+    renderWithProviders(<SupervisorAssessmentsPage/>,{route:'/supervisor/assessments?week=12'});
+    const weekly=await screen.findByRole('button',{name:'Group assessment submitted'});
+    const mini=screen.getByRole('region',{name:'Mini OSCE'});
+    expect(weekly).toBeDisabled(); expect(weekly.compareDocumentPosition(mini)&Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(within(mini).queryByRole('button',{name:'Save'})).not.toBeInTheDocument();
+    const submit=within(mini).getByRole('button',{name:'Submit group Mini OSCE'});
+    expect(submit).toBeDisabled(); expect(writes).toHaveLength(0);
+    const second=screen.getByRole('spinbutton',{name:'Mini OSCE Second Student'});
+    await userEvent.type(second,'6'); expect(submit).toBeDisabled();
+    await userEvent.clear(second); await userEvent.type(second,'4.555'); expect(submit).toBeDisabled();
+    await userEvent.clear(second); await userEvent.type(second,'0'); expect(submit).toBeEnabled();
+    await userEvent.click(submit); expect(await screen.findByRole('alert')).toBeVisible(); expect(second).toHaveValue(0);
+    fail=false; await userEvent.click(submit);
+    expect(await screen.findByText('Mini OSCE marks verified for the whole group.')).toBeVisible();
+    expect(writes).toHaveLength(2); expect(writes[1]).toEqual({assignment_id:22,scores:[{assignment_id:21,student_id:7,score:4},{assignment_id:22,student_id:8,score:0}]});
+    expect(within(mini).getByRole('button',{name:'Group Mini OSCE submitted'})).toBeDisabled();
+    expect(screen.getAllByRole('spinbutton',{name:'Score out of 10'}).every(field=>(field as HTMLInputElement).disabled)).toBe(true);
+    expect(screen.getAllByRole('spinbutton',{name:'Score out of 10'}).map(field=>(field as HTMLInputElement).value)).toEqual(['9.5','9.5']);
   });
 
   it('uses the course-specific direct clinical scale while keeping previous scores on their saved scale',async()=>{
@@ -301,13 +344,14 @@ describe('clinical supervisor workspace',()=>{
   it('submits one assessment per period and saves its mini OSCE separately',async()=>{
     document.cookie='XSRF-TOKEN=test; path=/';
     const assignment={...workspace.assignments[0],rotation_block:{...workspace.assignments[0].rotation_block,rotation:{...workspace.assignments[0].rotation_block.rotation,course:{...workspace.assignments[0].rotation_block.rotation.course,assessment_components:[{code:'clinical',max_score:20,entry_max_score:10,assessment_frequency:'period',mini_osce_max_score:5}]}}}};
-    const fetchSpy=vi.spyOn(window,'fetch').mockImplementation(async(input,init)=>{const url=String(input);if(url.includes('/auth/me'))return envelope(user);if(url.includes('/my-supervisor-workspace'))return envelope({...workspace,assignments:[assignment],mini_osce_scores:[]});if(url.includes('/my-supervisor-mini-osce'))return envelope({score:4,max_score:5});if(url.includes('/my-supervisor-assessment-batches'))return envelope({batch_uuid:'period',assessments:[{id:1,status:'submitted'}]});throw new Error(`Unmocked ${url} ${init?.method}`)});
+    let miniSaved = false;
+    const fetchSpy=vi.spyOn(window,'fetch').mockImplementation(async(input,init)=>{const url=String(input);if(url.includes('/auth/me'))return envelope(user);if(url.includes('/my-supervisor-workspace'))return envelope({...workspace,assignments:[assignment],mini_osce_scores:miniSaved?[{student_id:7,rotation_block_id:4,distribution_version_id:3,score:4,max_score:5}]:[]});if(url.includes('/my-supervisor-mini-osce-batches')){miniSaved=true;return envelope({scores:[{student_id:7,assignment_id:21,score:4,max_score:5}]});}if(url.includes('/my-supervisor-assessment-batches'))return envelope({batch_uuid:'period',assessments:[{id:1,status:'submitted'}]});throw new Error(`Unmocked ${url} ${init?.method}`)});
     renderWithProviders(<SupervisorAssessmentsPage/>,{route:'/supervisor/assessments?week=0'});
     expect(await screen.findByText(/Period assessment ·/)).toBeInTheDocument();
     expect(screen.getByRole('combobox',{name:'Week'})).toHaveDisplayValue('Period assessment');
     await userEvent.type(screen.getByRole('spinbutton',{name:'Score out of 10'}),'8');
     await userEvent.type(screen.getByRole('spinbutton',{name:'Mini OSCE Clinical Student'}),'4');
-    await userEvent.click(screen.getByRole('button',{name:'Save'}));
+    await userEvent.click(screen.getByRole('button',{name:'Submit group Mini OSCE'}));
     await waitFor(()=>expect(fetchSpy.mock.calls.some(([url,init])=>String(url).includes('/my-supervisor-mini-osce')&&init?.method==='POST'&&String(init.body).includes('"score":4'))).toBe(true));
     await userEvent.click(screen.getByRole('button',{name:'Submit group assessment'}));
     await waitFor(()=>expect(fetchSpy.mock.calls.some(([url,init])=>String(url).includes('/my-supervisor-assessment-batches')&&init?.method==='POST'&&!String(init.body).includes('evaluation_week'))).toBe(true));

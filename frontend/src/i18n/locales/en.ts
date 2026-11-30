@@ -14,6 +14,13 @@ import { enClinicalFeedback } from '../clinicalFeedbackMessages';
  */
 const en = {
   clinicalFeedback: enClinicalFeedback,
+  supervisorMiniGroup: {
+    title: 'Mini OSCE', outOf: 'out of', submit: 'Submit group Mini OSCE', submitted: 'Group Mini OSCE submitted',
+    ready: 'All Mini OSCE marks are ready. Review them before submitting the group.',
+    incomplete: 'Enter a mark for every student with at most two decimal places. Allowed range:',
+    verified: 'Mini OSCE marks verified for the whole group.',
+    verificationFailed: 'Could not verify every Mini OSCE mark. They may be saved; refresh and check before retrying.',
+  },
   basicAttendance: { permissions: { view: 'View lecture attendance for assigned sections', record: 'Manage lecture check-in and corrections', manage: 'Manage basic courses, sections, rosters and lecturer assignments', export: 'Export lecture attendance for assigned sections', delete: 'Permanently delete basic courses, sections, their registers and section enrolments', amendFinalized: 'Add an enrolled student to a finalized lecture with a documented attendance decision' } },
   courseDepartments: {
     title: 'Responsible departments',
