@@ -131,7 +131,7 @@ class ClinicalUniversityAttendanceTest extends TestCase
         $this->actingAs($doctor)->postJson("/api/v1/operational/university-attendance/plans/$second/day", [
             'session_date' => '2026-10-08', 'records' => [
                 ['student_id' => $students[0]->id, 'status' => 'absent'],
-                ['student_id' => $students[1]->id, 'status' => 'excused', 'excuse_note' => 'عذر طبي'],
+                ['student_id' => $students[1]->id, 'status' => 'absent', 'excuse_note' => 'عذر طبي'],
             ],
         ])->assertOk();
         $this->assertDatabaseCount('clinical_university_sessions', 2);
@@ -144,7 +144,7 @@ class ClinicalUniversityAttendanceTest extends TestCase
         $correctionAssistant->roles()->attach(Role::where('code','ADMIN_ASSISTANT')->firstOrFail());
         $this->actingAs($correctionAssistant)->postJson("/api/v1/operational/university-attendance/plans/$first/day", [
             'session_date' => '2026-10-08', 'correction_reason'=>'تصحيح موثق من المساعد الإداري', 'records' => [
-                ['student_id' => $students[0]->id, 'status' => 'late'],
+                ['student_id' => $students[0]->id, 'status' => 'absent'],
                 ['student_id' => $students[1]->id, 'status' => 'present'],
             ],
         ])->assertOk();
@@ -152,7 +152,7 @@ class ClinicalUniversityAttendanceTest extends TestCase
         $correction = AuditLog::where('action', 'clinical_university.attendance_recorded')
             ->where('student_id', $students[0]->id)->latest('id')->firstOrFail();
         $this->assertSame('present', $correction->changes['previous_status']);
-        $this->assertSame('late', $correction->changes['status']);
+        $this->assertSame('absent', $correction->changes['status']);
 
         config()->set('clinical_attendance.enabled', true);
         $this->actingAs($doctor)->postJson("/api/v1/operational/university-attendance/plans/$first/qr/open", [

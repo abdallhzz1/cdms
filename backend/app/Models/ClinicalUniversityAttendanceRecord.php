@@ -6,6 +6,8 @@ use Illuminate\Database\Eloquent\Model;
 
 class ClinicalUniversityAttendanceRecord extends Model
 {
+    public const STATUSES = ['present', 'absent'];
+
     protected $fillable = ['clinical_university_session_id', 'student_id', 'student_subgroup_id', 'status', 'excuse_note', 'recorded_by_user_id'];
 
     public function session() { return $this->belongsTo(ClinicalUniversitySession::class, 'clinical_university_session_id'); }

@@ -100,8 +100,7 @@ class UniversityQrAttendanceService
             }
             if ($record->status !== null) return ['operation' => 'check_in', 'recorded_at' => $record->updated_at?->toIso8601String(),
                 'group' => $session->lecture?->group?->name, 'training_site' => 'الجامعة', 'idempotent' => true];
-            $late = $session->qr_opened_at && now()->gt($session->qr_opened_at->copy()->addMinutes(max(0, (int) config('clinical_attendance.late_after_minutes', 15))));
-            $record->update(['status' => $late ? 'late' : 'present']);
+            $record->update(['status' => 'present']);
             $this->audit(null, 'clinical_university.qr_scanned', $session, $student->id,
                 ['status' => $record->status, 'ip_hash' => hash_hmac('sha256', (string) $request->ip(), (string) config('app.key'))]);
             return ['operation' => 'check_in', 'recorded_at' => $record->updated_at?->toIso8601String(),

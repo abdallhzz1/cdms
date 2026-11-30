@@ -31,6 +31,10 @@ describe('university lecture attendance',()=>{
     renderWithProviders(<SupervisorUniversityAttendance/>,{route:`/supervisor/attendance?date=${date}`});
     expect(await screen.findByText('Subgroup A1 · 1')).toBeVisible();
     expect(screen.getByText('Subgroup A2 · 1')).toBeVisible();
+    expect(screen.queryByRole('button',{name:'Late'})).not.toBeInTheDocument();
+    expect(screen.queryByRole('button',{name:'Excused'})).not.toBeInTheDocument();
+    expect(screen.getAllByRole('button',{name:'Present'})).toHaveLength(2);
+    expect(screen.getAllByRole('button',{name:'Absent'})).toHaveLength(2);
     await userEvent.click(screen.getByRole('button',{name:'All present'}));
     await userEvent.click(screen.getAllByRole('button',{name:'Approve attendance'})[0]);
     await waitFor(()=>expect(sent).toHaveLength(1));

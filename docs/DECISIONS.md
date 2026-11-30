@@ -591,3 +591,15 @@ that instruction fails as written on a Windows + Herd setup.
 **Operations:** No database migration. Rebuild route cache and deploy the committed production assets. See `docs/CLINICAL_GRADE_PLAN.md` for API and validation details.
 
 **Status:** Adopted.
+
+## ADR-040 — Use only present and absent for university lectures
+
+**Date:** 2026-11-30.
+
+**Decision:** The owner requests present/absent only for university lectures. Remove late/excused controls, validation and counters in this module. Every valid scan while its QR is open is present, without a lateness threshold; closing marks non-scanners absent. The original approval/correction permissions and locks still apply.
+
+**History and reporting:** Forward migration `2026_11_30_120000_simplify_university_attendance_statuses` maps university late to present and excused to absent, retaining notes, original recorder, timestamps and approval metadata. A system audit preserves each previous/new status. This is an explicit, audited policy conversion; hospital/basic attendance statuses and earlier audit history remain unchanged. Updated records drive subsequent attendance totals and warnings. The migration sends no notifications and is idempotent.
+
+**Operations and verification:** Run the migration before publishing built assets. Tests cover former late QR scans, rejected unsupported statuses, manual/approved registers, repeated conversion and preserved historical metadata. See `docs/CLINICAL_UNIVERSITY_LECTURES.md`.
+
+**Status:** Adopted.

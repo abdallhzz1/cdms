@@ -4,7 +4,6 @@ namespace App\Http\Controllers\Api\V1;
 
 use App\Http\Controllers\Controller;
 use App\Http\Responses\ApiResponse;
-use App\Models\AttendanceRecord;
 use App\Models\AuditLog;
 use App\Models\ClinicalUniversityAttendanceRecord;
 use App\Models\ClinicalUniversityLecture;
@@ -225,15 +224,10 @@ class ClinicalUniversityAttendanceController extends Controller
             'session_date' => ['required', 'date_format:Y-m-d', 'before_or_equal:today'],
             'records' => ['required', 'array', 'min:1', 'max:500'],
             'records.*.student_id' => ['required', 'integer', 'distinct', 'exists:students,id'],
-            'records.*.status' => ['required', Rule::in(AttendanceRecord::STATUSES)],
+            'records.*.status' => ['required', Rule::in(ClinicalUniversityAttendanceRecord::STATUSES)],
             'records.*.excuse_note' => ['nullable', 'string', 'max:2000'],
             'correction_reason'=>['nullable','string','max:1000'],
         ]);
-        foreach ($data['records'] as $index => $row) {
-            if ($row['status'] === 'excused' && ! filled(trim((string) ($row['excuse_note'] ?? '')))) {
-                throw ValidationException::withMessages(["records.$index.excuse_note" => ['سبب العذر مطلوب عند اختيار «بعذر».']]);
-            }
-        }
         $session = DB::transaction(function () use ($request, $lecture, $person, $data) {
             $locked = ClinicalUniversityLecture::query()->whereKey($lecture->id)->lockForUpdate()->firstOrFail();
             $session = $locked->sessions()->whereDate('session_date', $data['session_date'])->lockForUpdate()->first();
