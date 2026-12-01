@@ -1,3 +1,4 @@
+import { enAcademicExam } from '../academicCalendarMessages';
 import { enClinicalFeedback } from '../clinicalFeedbackMessages';
 /**
  * English translation dictionary. Keys are namespaced as
@@ -13,6 +14,7 @@ import { enClinicalFeedback } from '../clinicalFeedbackMessages';
  * plain `string` here is both simpler and correct.
  */
 const en = {
+  academicExam: enAcademicExam,
   clinicalFeedback: enClinicalFeedback,
   supervisorMiniGroup: {
     title: 'Mini OSCE', outOf: 'out of', submit: 'Submit group Mini OSCE', submitted: 'Group Mini OSCE submitted',

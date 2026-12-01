@@ -132,7 +132,7 @@ export function Sidebar({ isOpenMobile, onCloseMobile, isCollapsed = false, onTo
         title: locale === 'ar' ? 'الجودة والتقارير' : 'Quality & Reports',
         items: [
           { path: '/quality', label: locale === 'ar' ? 'الجودة والاعتماد' : 'Quality & Accreditation', icon: BarChart3, permission: 'quality.view' },
-          { path: '/academic/calendar', label: locale === 'ar' ? 'التقويم الأكاديمي' : 'Academic Calendar', icon: Calendar, permission: 'academic_years.manage' },
+          { path: '/academic/calendar', label: locale === 'ar' ? 'التقويم الأكاديمي' : 'Academic Calendar', icon: Calendar, permission: 'academic_years.view' },
           { path: '/operational/reports', label: locale === 'ar' ? 'التقارير السنوية والإحصائيات' : 'Annual Reports', icon: FileText, permission: 'reports.view' },
         ]
       },

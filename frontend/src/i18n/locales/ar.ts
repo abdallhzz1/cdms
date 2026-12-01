@@ -1,7 +1,9 @@
+import { arAcademicExam } from '../academicCalendarMessages';
 import { arClinicalFeedback } from '../clinicalFeedbackMessages';
 import type en from './en';
 
 const ar: typeof en = {
+  academicExam: arAcademicExam,
   clinicalFeedback: arClinicalFeedback,
   supervisorMiniGroup: {
     title: 'الميني أوسكي', outOf: 'من', submit: 'إرسال الميني أوسكي للمجموعة', submitted: 'تم إرسال الميني أوسكي للمجموعة',

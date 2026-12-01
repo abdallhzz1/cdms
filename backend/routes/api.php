@@ -632,6 +632,8 @@ Route::prefix('v1')->name('api.v1.')->group(function () {
         Route::post('clinical-supervisor-evaluations/{clinicalSupervisorEvaluation}/approve', [ClinicalSupervisorEvaluationController::class, 'approve'])->middleware('permission.any:clinical_supervisor_evaluations.approve,approvals.decide');
         Route::post('clinical-supervisor-evaluations/{clinicalSupervisorEvaluation}/reopen', [ClinicalSupervisorEvaluationController::class, 'reopen'])->middleware('permission.any:clinical_supervisor_evaluations.approve,approvals.decide');
         Route::get('academic-calendar-overview/{academicYear}', [AcademicCalendarEventController::class, 'overview'])->middleware('permission:academic_years.view');
+        Route::get('academic-calendar/{academicYear}/table', [AcademicCalendarEventController::class, 'table'])->middleware('permission:academic_years.view');
+        Route::get('academic-calendar/{academicYear}/pdf', [AcademicCalendarEventController::class, 'pdf'])->middleware(['permission:academic_years.view', 'throttle:export']);
         Route::get('academic-calendar-events', [AcademicCalendarEventController::class, 'index'])->middleware('permission:academic_years.view');
         Route::post('academic-calendar-events', [AcademicCalendarEventController::class, 'store'])->middleware('permission:academic_years.manage');
         Route::put('academic-calendar-events/{event}', [AcademicCalendarEventController::class, 'update'])->middleware('permission:academic_years.manage');

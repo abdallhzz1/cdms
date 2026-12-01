@@ -603,3 +603,15 @@ that instruction fails as written on a Windows + Herd setup.
 **Operations and verification:** Run the migration before publishing built assets. Tests cover former late QR scans, rejected unsupported statuses, manual/approved registers, repeated conversion and preserved historical metadata. See `docs/CLINICAL_UNIVERSITY_LECTURES.md`.
 
 **Status:** Adopted.
+
+## ADR-041 — Replace the calendar timeline with an editable examination table
+
+**Date:** 2026-12-01.
+
+**Decision:** At the owner's request, use the academic calendar for examination and end-of-year dates, matching the supplied Word grid. Keep academic-year/current-year and level-specific clinical-period setup in a separate tab; remove distribution/timeline presentation from this screen without changing published schedules. Support combined or year-level views, manual future dates and full Arabic/English black-and-white PDF export.
+
+**Approved data:** Import the owner's 2026/2027 Word calendar as editable official entries. The owner confirmed the year/date inconsistencies, sixth-year-only project discussions and fifth-year Family Medicine. Preserve the source/checksum and remaining original wording; unspecified levels remain shared and editable. Source keys make the import idempotent without overwriting subsequent edits/deletions. Importing examination dates does not suspend training or change academic-year boundaries.
+
+**Integrity:** Audit changes, soft-delete entries, protect against stale saves and duplicate period identifiers, preserve semester dates and level overrides, and prevent year-bound edits excluding linked data. Embed bundled Amiri fonts and shape Arabic in both export languages. See `docs/ACADEMIC_EXAM_CALENDAR.md` for source mapping, APIs, verification and deployment.
+
+**Status:** Adopted.

@@ -1,0 +1,838 @@
+{
+  "source": "Exam_Schedule.docx",
+  "sha256": "7667e330393dc82e2193afc2be37f823ff323be7eabfa85c57b3f7ec7109be9e",
+  "academic_year": "2026/2027",
+  "unspecified_levels": "Shared across year filters; editable by calendar managers.",
+  "entries": [
+    {
+      "source_key": "approved-exam-2026-2027:row-1:item-1",
+      "name": "نهاية دوام سنة سادسة",
+      "event_type": "other",
+      "start_date": "2027-04-15",
+      "end_date": "2027-04-15",
+      "affected_levels": [
+        "sixth"
+      ],
+      "show_day": false,
+      "source_original": {
+        "row": 1,
+        "date": "15/04/2027",
+        "day": "نهاية دوام سنة سادسة",
+        "name": "نهاية دوام سنة سادسة",
+        "sha256": "7667e330393dc82e2193afc2be37f823ff323be7eabfa85c57b3f7ec7109be9e",
+        "corrections": null
+      }
+    },
+    {
+      "source_key": "approved-exam-2026-2027:row-2:item-1",
+      "name": "NBME Internal 6th",
+      "event_type": "exam",
+      "start_date": "2027-04-21",
+      "end_date": "2027-04-21",
+      "affected_levels": [
+        "sixth"
+      ],
+      "show_day": true,
+      "source_original": {
+        "row": 2,
+        "date": "21/04/2027",
+        "day": "الاربعاء",
+        "name": "NBME Internal 6th",
+        "sha256": "7667e330393dc82e2193afc2be37f823ff323be7eabfa85c57b3f7ec7109be9e",
+        "corrections": null
+      }
+    },
+    {
+      "source_key": "approved-exam-2026-2027:row-3:item-1",
+      "name": "OSCE Internal 6th",
+      "event_type": "exam",
+      "start_date": "2027-04-23",
+      "end_date": "2027-04-23",
+      "affected_levels": [
+        "sixth"
+      ],
+      "show_day": true,
+      "source_original": {
+        "row": 3,
+        "date": "23/04/2027",
+        "day": "الجمعة",
+        "name": "OSCE Internal 6th",
+        "sha256": "7667e330393dc82e2193afc2be37f823ff323be7eabfa85c57b3f7ec7109be9e",
+        "corrections": null
+      }
+    },
+    {
+      "source_key": "approved-exam-2026-2027:row-4:item-1",
+      "name": "NBME Pediatrics 6th",
+      "event_type": "exam",
+      "start_date": "2027-04-28",
+      "end_date": "2027-04-28",
+      "affected_levels": [
+        "sixth"
+      ],
+      "show_day": true,
+      "source_original": {
+        "row": 4,
+        "date": "28/04/2027",
+        "day": "الاربعاء",
+        "name": "NBME Pediatrics 6th",
+        "sha256": "7667e330393dc82e2193afc2be37f823ff323be7eabfa85c57b3f7ec7109be9e",
+        "corrections": null
+      }
+    },
+    {
+      "source_key": "approved-exam-2026-2027:row-5:item-1",
+      "name": "OSCE Pediatrics 6th",
+      "event_type": "exam",
+      "start_date": "2027-04-30",
+      "end_date": "2027-04-30",
+      "affected_levels": [
+        "sixth"
+      ],
+      "show_day": true,
+      "source_original": {
+        "row": 5,
+        "date": "30/04/2027",
+        "day": "الجمعة",
+        "name": "OSCE Pediatrics 6th",
+        "sha256": "7667e330393dc82e2193afc2be37f823ff323be7eabfa85c57b3f7ec7109be9e",
+        "corrections": null
+      }
+    },
+    {
+      "source_key": "approved-exam-2026-2027:row-6:item-1",
+      "name": "NBME OBGYN 6th",
+      "event_type": "exam",
+      "start_date": "2027-05-05",
+      "end_date": "2027-05-05",
+      "affected_levels": [
+        "sixth"
+      ],
+      "show_day": true,
+      "source_original": {
+        "row": 6,
+        "date": "05/05/2027",
+        "day": "الاربعاء",
+        "name": "NBME OBGYN 6th",
+        "sha256": "7667e330393dc82e2193afc2be37f823ff323be7eabfa85c57b3f7ec7109be9e",
+        "corrections": null
+      }
+    },
+    {
+      "source_key": "approved-exam-2026-2027:row-7:item-1",
+      "name": "OSCE OBGYN 6th",
+      "event_type": "exam",
+      "start_date": "2027-05-07",
+      "end_date": "2027-05-07",
+      "affected_levels": [
+        "sixth"
+      ],
+      "show_day": true,
+      "source_original": {
+        "row": 7,
+        "date": "07/05/2027",
+        "day": "الجمعة",
+        "name": "OSCE OBGYN 6th",
+        "sha256": "7667e330393dc82e2193afc2be37f823ff323be7eabfa85c57b3f7ec7109be9e",
+        "corrections": null
+      }
+    },
+    {
+      "source_key": "approved-exam-2026-2027:row-8:item-1",
+      "name": "NBME Surgery 6th",
+      "event_type": "exam",
+      "start_date": "2027-05-12",
+      "end_date": "2027-05-12",
+      "affected_levels": [
+        "sixth"
+      ],
+      "show_day": true,
+      "source_original": {
+        "row": 8,
+        "date": "12/05/2027",
+        "day": "الاربعاء",
+        "name": "NBME Surgery 6th",
+        "sha256": "7667e330393dc82e2193afc2be37f823ff323be7eabfa85c57b3f7ec7109be9e",
+        "corrections": null
+      }
+    },
+    {
+      "source_key": "approved-exam-2026-2027:row-9:item-1",
+      "name": "نهاية دوام سنة رابعة",
+      "event_type": "other",
+      "start_date": "2027-05-13",
+      "end_date": "2027-05-13",
+      "affected_levels": [
+        "fourth"
+      ],
+      "show_day": false,
+      "source_original": {
+        "row": 9,
+        "date": "13/05/2027",
+        "day": "نهاية دوام سنة رابعة",
+        "name": "نهاية دوام سنة رابعة",
+        "sha256": "7667e330393dc82e2193afc2be37f823ff323be7eabfa85c57b3f7ec7109be9e",
+        "corrections": null
+      }
+    },
+    {
+      "source_key": "approved-exam-2026-2027:row-10:item-1",
+      "name": "OSCE Surgery 6th",
+      "event_type": "exam",
+      "start_date": "2027-05-14",
+      "end_date": "2027-05-14",
+      "affected_levels": [
+        "sixth"
+      ],
+      "show_day": true,
+      "source_original": {
+        "row": 10,
+        "date": "14/05/2026",
+        "day": "الجمعة",
+        "name": "OSCE Surgery 6th",
+        "sha256": "7667e330393dc82e2193afc2be37f823ff323be7eabfa85c57b3f7ec7109be9e",
+        "corrections": "Owner confirmed year 2027"
+      }
+    },
+    {
+      "source_key": "approved-exam-2026-2027:row-11:item-1",
+      "name": "عيد الاضحى",
+      "event_type": "holiday",
+      "start_date": "2027-05-16",
+      "end_date": "2027-05-20",
+      "affected_levels": [],
+      "show_day": false,
+      "source_original": {
+        "row": 11,
+        "date": "16-20/05/2027",
+        "day": "عيد الاضحى",
+        "name": "عيد الاضحى",
+        "sha256": "7667e330393dc82e2193afc2be37f823ff323be7eabfa85c57b3f7ec7109be9e",
+        "corrections": null
+      }
+    },
+    {
+      "source_key": "approved-exam-2026-2027:row-12:item-1",
+      "name": "نهاية دوام سنة خامسة",
+      "event_type": "other",
+      "start_date": "2027-05-22",
+      "end_date": "2027-05-22",
+      "affected_levels": [
+        "fifth"
+      ],
+      "show_day": false,
+      "source_original": {
+        "row": 12,
+        "date": "22/05/2027",
+        "day": "نهاية دوام سنة خامسة",
+        "name": "نهاية دوام سنة خامسة",
+        "sha256": "7667e330393dc82e2193afc2be37f823ff323be7eabfa85c57b3f7ec7109be9e",
+        "corrections": null
+      }
+    },
+    {
+      "source_key": "approved-exam-2026-2027:row-13:item-1",
+      "name": "Neurology Final 4th",
+      "event_type": "exam",
+      "start_date": "2027-05-23",
+      "end_date": "2027-05-23",
+      "affected_levels": [
+        "fourth"
+      ],
+      "show_day": true,
+      "source_original": {
+        "row": 13,
+        "date": "23/05/2027",
+        "day": "الاحد",
+        "name": "Neurology Final 4th",
+        "sha256": "7667e330393dc82e2193afc2be37f823ff323be7eabfa85c57b3f7ec7109be9e",
+        "corrections": null
+      }
+    },
+    {
+      "source_key": "approved-exam-2026-2027:row-14:item-1",
+      "name": "Cardiology 6th",
+      "event_type": "exam",
+      "start_date": "2027-05-24",
+      "end_date": "2027-05-24",
+      "affected_levels": [
+        "sixth"
+      ],
+      "show_day": true,
+      "source_original": {
+        "row": 14,
+        "date": "24/05/2027",
+        "day": "الاثنين",
+        "name": "Cardiology 6th",
+        "sha256": "7667e330393dc82e2193afc2be37f823ff323be7eabfa85c57b3f7ec7109be9e",
+        "corrections": null
+      }
+    },
+    {
+      "source_key": "approved-exam-2026-2027:row-15:item-1",
+      "name": "NBME Pediatrics 5th",
+      "event_type": "exam",
+      "start_date": "2027-05-26",
+      "end_date": "2027-05-26",
+      "affected_levels": [
+        "fifth"
+      ],
+      "show_day": true,
+      "source_original": {
+        "row": 15,
+        "date": "26/05/2027",
+        "day": "الاربعاء",
+        "name": "NBME Pediatrics 5th",
+        "sha256": "7667e330393dc82e2193afc2be37f823ff323be7eabfa85c57b3f7ec7109be9e",
+        "corrections": null
+      }
+    },
+    {
+      "source_key": "approved-exam-2026-2027:row-16:item-1",
+      "name": "Neurosurgery 6th",
+      "event_type": "exam",
+      "start_date": "2027-05-27",
+      "end_date": "2027-05-27",
+      "affected_levels": [
+        "sixth"
+      ],
+      "show_day": true,
+      "source_original": {
+        "row": 16,
+        "date": "27/05/2027",
+        "day": "الخميس",
+        "name": "Neurosurgery 6th",
+        "sha256": "7667e330393dc82e2193afc2be37f823ff323be7eabfa85c57b3f7ec7109be9e",
+        "corrections": null
+      }
+    },
+    {
+      "source_key": "approved-exam-2026-2027:row-17:item-1",
+      "name": "OSCE Pediatrics 5th",
+      "event_type": "exam",
+      "start_date": "2027-05-28",
+      "end_date": "2027-05-28",
+      "affected_levels": [
+        "fifth"
+      ],
+      "show_day": true,
+      "source_original": {
+        "row": 17,
+        "date": "28/05/2027",
+        "day": "الجمعة",
+        "name": "OSCE Pediatrics 5th",
+        "sha256": "7667e330393dc82e2193afc2be37f823ff323be7eabfa85c57b3f7ec7109be9e",
+        "corrections": null
+      }
+    },
+    {
+      "source_key": "approved-exam-2026-2027:row-18:item-1",
+      "name": "Emergency 6th",
+      "event_type": "exam",
+      "start_date": "2027-05-30",
+      "end_date": "2027-05-30",
+      "affected_levels": [
+        "sixth"
+      ],
+      "show_day": true,
+      "source_original": {
+        "row": 18,
+        "date": "30/05/2027",
+        "day": "الاحد",
+        "name": "Emergency 6th",
+        "sha256": "7667e330393dc82e2193afc2be37f823ff323be7eabfa85c57b3f7ec7109be9e",
+        "corrections": null
+      }
+    },
+    {
+      "source_key": "approved-exam-2026-2027:row-19:item-1",
+      "name": "ENT 5th",
+      "event_type": "exam",
+      "start_date": "2027-05-31",
+      "end_date": "2027-05-31",
+      "affected_levels": [
+        "fifth"
+      ],
+      "show_day": true,
+      "source_original": {
+        "row": 19,
+        "date": "31/05/2027",
+        "day": "الاثنين",
+        "name": "ENT 5th",
+        "sha256": "7667e330393dc82e2193afc2be37f823ff323be7eabfa85c57b3f7ec7109be9e",
+        "corrections": null
+      }
+    },
+    {
+      "source_key": "approved-exam-2026-2027:row-20:item-1",
+      "name": "Health managment 6th",
+      "event_type": "exam",
+      "start_date": "2027-06-01",
+      "end_date": "2027-06-01",
+      "affected_levels": [
+        "sixth"
+      ],
+      "show_day": true,
+      "source_original": {
+        "row": 20,
+        "date": "01/06/2027",
+        "day": "الثلاثاء",
+        "name": "Health managment 6th",
+        "sha256": "7667e330393dc82e2193afc2be37f823ff323be7eabfa85c57b3f7ec7109be9e",
+        "corrections": null
+      }
+    },
+    {
+      "source_key": "approved-exam-2026-2027:row-21:item-1",
+      "name": "NBME Surgey 4th",
+      "event_type": "exam",
+      "start_date": "2027-06-02",
+      "end_date": "2027-06-02",
+      "affected_levels": [
+        "fourth"
+      ],
+      "show_day": true,
+      "source_original": {
+        "row": 21,
+        "date": "02/06/2027",
+        "day": "الاربعاء",
+        "name": "NBME Surgey 4th",
+        "sha256": "7667e330393dc82e2193afc2be37f823ff323be7eabfa85c57b3f7ec7109be9e",
+        "corrections": null
+      }
+    },
+    {
+      "source_key": "approved-exam-2026-2027:row-22:item-1",
+      "name": "Neurosurgery 5th",
+      "event_type": "exam",
+      "start_date": "2027-06-03",
+      "end_date": "2027-06-03",
+      "affected_levels": [
+        "fifth"
+      ],
+      "show_day": true,
+      "source_original": {
+        "row": 22,
+        "date": "03/06/2027",
+        "day": "الخميس",
+        "name": "Neurosurgery 5th",
+        "sha256": "7667e330393dc82e2193afc2be37f823ff323be7eabfa85c57b3f7ec7109be9e",
+        "corrections": null
+      }
+    },
+    {
+      "source_key": "approved-exam-2026-2027:row-23:item-1",
+      "name": "OSCE Surgery 4th",
+      "event_type": "exam",
+      "start_date": "2027-06-04",
+      "end_date": "2027-06-04",
+      "affected_levels": [
+        "fourth"
+      ],
+      "show_day": true,
+      "source_original": {
+        "row": 23,
+        "date": "04/06/2027",
+        "day": "الجمعة",
+        "name": "OSCE Surgery 4th",
+        "sha256": "7667e330393dc82e2193afc2be37f823ff323be7eabfa85c57b3f7ec7109be9e",
+        "corrections": null
+      }
+    },
+    {
+      "source_key": "approved-exam-2026-2027:row-24:item-1",
+      "name": "Orthopedics 5th",
+      "event_type": "exam",
+      "start_date": "2027-06-06",
+      "end_date": "2027-06-06",
+      "affected_levels": [
+        "fifth"
+      ],
+      "show_day": true,
+      "source_original": {
+        "row": 24,
+        "date": "06/06/2027",
+        "day": "الاحد",
+        "name": "Orthopedics 5th",
+        "sha256": "7667e330393dc82e2193afc2be37f823ff323be7eabfa85c57b3f7ec7109be9e",
+        "corrections": null
+      }
+    },
+    {
+      "source_key": "approved-exam-2026-2027:row-25:item-1",
+      "name": "مناقشة مشاريع التخرج",
+      "event_type": "other",
+      "start_date": "2027-06-07",
+      "end_date": "2027-06-10",
+      "affected_levels": [
+        "sixth"
+      ],
+      "show_day": true,
+      "source_original": {
+        "row": 25,
+        "date": "07-10/06/2027",
+        "day": "الاثنين - الخميس",
+        "name": "مناقشة مشاريع التخرج",
+        "sha256": "7667e330393dc82e2193afc2be37f823ff323be7eabfa85c57b3f7ec7109be9e",
+        "corrections": "Owner confirmed sixth year only"
+      }
+    },
+    {
+      "source_key": "approved-exam-2026-2027:row-26:item-1",
+      "name": "Family Medicine 5th",
+      "event_type": "exam",
+      "start_date": "2027-06-13",
+      "end_date": "2027-06-13",
+      "affected_levels": [
+        "fifth"
+      ],
+      "show_day": true,
+      "source_original": {
+        "row": 26,
+        "date": "13/06/2027",
+        "day": "الاحد",
+        "name": "Family Medicine 5yj",
+        "sha256": "7667e330393dc82e2193afc2be37f823ff323be7eabfa85c57b3f7ec7109be9e",
+        "corrections": "Owner confirmed fifth year"
+      }
+    },
+    {
+      "source_key": "approved-exam-2026-2027:row-27:item-1",
+      "name": "NBME Internal 4th",
+      "event_type": "exam",
+      "start_date": "2027-06-16",
+      "end_date": "2027-06-16",
+      "affected_levels": [
+        "fourth"
+      ],
+      "show_day": true,
+      "source_original": {
+        "row": 27,
+        "date": "16/06/2027",
+        "day": "الاربعاء",
+        "name": "NBME Internal 4th",
+        "sha256": "7667e330393dc82e2193afc2be37f823ff323be7eabfa85c57b3f7ec7109be9e",
+        "corrections": null
+      }
+    },
+    {
+      "source_key": "approved-exam-2026-2027:row-28:item-1",
+      "name": "OBGYN NBME 5th",
+      "event_type": "exam",
+      "start_date": "2027-06-17",
+      "end_date": "2027-06-17",
+      "affected_levels": [
+        "fifth"
+      ],
+      "show_day": true,
+      "source_original": {
+        "row": 28,
+        "date": "17/06/2027",
+        "day": "الخميس",
+        "name": "OBGYN NBME 5th",
+        "sha256": "7667e330393dc82e2193afc2be37f823ff323be7eabfa85c57b3f7ec7109be9e",
+        "corrections": null
+      }
+    },
+    {
+      "source_key": "approved-exam-2026-2027:row-29:item-1",
+      "name": "OSCE Internal 4th",
+      "event_type": "exam",
+      "start_date": "2027-06-18",
+      "end_date": "2027-06-18",
+      "affected_levels": [
+        "fourth"
+      ],
+      "show_day": true,
+      "source_original": {
+        "row": 29,
+        "date": "18/06/2027",
+        "day": "الجمعة",
+        "name": "OSCE Internal 4th",
+        "sha256": "7667e330393dc82e2193afc2be37f823ff323be7eabfa85c57b3f7ec7109be9e",
+        "corrections": null
+      }
+    },
+    {
+      "source_key": "approved-exam-2026-2027:row-30:item-1",
+      "name": "Anesthesia/ ICU 5th",
+      "event_type": "exam",
+      "start_date": "2027-06-21",
+      "end_date": "2027-06-21",
+      "affected_levels": [
+        "fifth"
+      ],
+      "show_day": true,
+      "source_original": {
+        "row": 30,
+        "date": "21/06/2027",
+        "day": "الاثنين",
+        "name": "Anesthesia/ ICU 5th",
+        "sha256": "7667e330393dc82e2193afc2be37f823ff323be7eabfa85c57b3f7ec7109be9e",
+        "corrections": null
+      }
+    },
+    {
+      "source_key": "approved-exam-2026-2027:row-30:item-2",
+      "name": "/ Dermatology Final 4th",
+      "event_type": "exam",
+      "start_date": "2027-06-21",
+      "end_date": "2027-06-21",
+      "affected_levels": [
+        "fourth"
+      ],
+      "show_day": true,
+      "source_original": {
+        "row": 30,
+        "date": "21/06/2027",
+        "day": "الاثنين",
+        "name": "/ Dermatology Final 4th",
+        "sha256": "7667e330393dc82e2193afc2be37f823ff323be7eabfa85c57b3f7ec7109be9e",
+        "corrections": null
+      }
+    },
+    {
+      "source_key": "approved-exam-2026-2027:row-31:item-1",
+      "name": "/ القسم الطبي سنة سادسة",
+      "event_type": "other",
+      "start_date": "2027-06-22",
+      "end_date": "2027-06-22",
+      "affected_levels": [
+        "sixth"
+      ],
+      "show_day": true,
+      "source_original": {
+        "row": 31,
+        "date": "22/06/2027",
+        "day": "الثلاثاء",
+        "name": "/ القسم الطبي سنة سادسة",
+        "sha256": "7667e330393dc82e2193afc2be37f823ff323be7eabfa85c57b3f7ec7109be9e",
+        "corrections": null
+      }
+    },
+    {
+      "source_key": "approved-exam-2026-2027:row-31:item-2",
+      "name": "Deadline for elective Application",
+      "event_type": "other",
+      "start_date": "2027-06-22",
+      "end_date": "2027-06-22",
+      "affected_levels": [],
+      "show_day": true,
+      "source_original": {
+        "row": 31,
+        "date": "22/06/2027",
+        "day": "الثلاثاء",
+        "name": "Deadline for elective Application",
+        "sha256": "7667e330393dc82e2193afc2be37f823ff323be7eabfa85c57b3f7ec7109be9e",
+        "corrections": null
+      }
+    },
+    {
+      "source_key": "approved-exam-2026-2027:row-32:item-1",
+      "name": "Ophthalmology Final 4th",
+      "event_type": "exam",
+      "start_date": "2027-06-24",
+      "end_date": "2027-06-24",
+      "affected_levels": [
+        "fourth"
+      ],
+      "show_day": true,
+      "source_original": {
+        "row": 32,
+        "date": "24/06/2027",
+        "day": "الخميس",
+        "name": "Ophthalmology Final 4th",
+        "sha256": "7667e330393dc82e2193afc2be37f823ff323be7eabfa85c57b3f7ec7109be9e",
+        "corrections": null
+      }
+    },
+    {
+      "source_key": "approved-exam-2026-2027:row-33:item-1",
+      "name": "Resit 5th",
+      "event_type": "exam",
+      "start_date": "2027-06-27",
+      "end_date": "2027-06-27",
+      "affected_levels": [
+        "fifth"
+      ],
+      "show_day": true,
+      "source_original": {
+        "row": 33,
+        "date": "27/06/2027",
+        "day": "الاحد",
+        "name": "Resit 5th",
+        "sha256": "7667e330393dc82e2193afc2be37f823ff323be7eabfa85c57b3f7ec7109be9e",
+        "corrections": null
+      }
+    },
+    {
+      "source_key": "approved-exam-2026-2027:row-34:item-1",
+      "name": "Psychiatry Final 4th",
+      "event_type": "exam",
+      "start_date": "2027-06-28",
+      "end_date": "2027-06-28",
+      "affected_levels": [
+        "fourth"
+      ],
+      "show_day": true,
+      "source_original": {
+        "row": 34,
+        "date": "28/06/2027",
+        "day": "الاثنين",
+        "name": "Psychiatry Final 4th",
+        "sha256": "7667e330393dc82e2193afc2be37f823ff323be7eabfa85c57b3f7ec7109be9e",
+        "corrections": null
+      }
+    },
+    {
+      "source_key": "approved-exam-2026-2027:row-35:item-1",
+      "name": "Research 4th",
+      "event_type": "exam",
+      "start_date": "2027-07-01",
+      "end_date": "2027-07-01",
+      "affected_levels": [
+        "fourth"
+      ],
+      "show_day": true,
+      "source_original": {
+        "row": 35,
+        "date": "01/07/2027",
+        "day": "الخميس",
+        "name": "Research 4th",
+        "sha256": "7667e330393dc82e2193afc2be37f823ff323be7eabfa85c57b3f7ec7109be9e",
+        "corrections": null
+      }
+    },
+    {
+      "source_key": "approved-exam-2026-2027:row-36:item-1",
+      "name": "Elective 5th",
+      "event_type": "other",
+      "start_date": "2027-07-04",
+      "end_date": "2027-07-18",
+      "affected_levels": [
+        "fifth"
+      ],
+      "show_day": false,
+      "source_original": {
+        "row": 36,
+        "date": "04-18/07/2027",
+        "day": "Elective 5th",
+        "name": "Elective 5th",
+        "sha256": "7667e330393dc82e2193afc2be37f823ff323be7eabfa85c57b3f7ec7109be9e",
+        "corrections": null
+      }
+    },
+    {
+      "source_key": "approved-exam-2026-2027:row-37:item-1",
+      "name": "Resit 4th Exam",
+      "event_type": "exam",
+      "start_date": "2027-07-08",
+      "end_date": "2027-07-08",
+      "affected_levels": [
+        "fourth"
+      ],
+      "show_day": true,
+      "source_original": {
+        "row": 37,
+        "date": "08/07/2027",
+        "day": "الاربعاء",
+        "name": "Resit 4th Exam",
+        "sha256": "7667e330393dc82e2193afc2be37f823ff323be7eabfa85c57b3f7ec7109be9e",
+        "corrections": "Owner confirmed Thursday"
+      }
+    },
+    {
+      "source_key": "approved-exam-2026-2027:row-38:item-1",
+      "name": "Elective 4th",
+      "event_type": "other",
+      "start_date": "2027-07-10",
+      "end_date": "2027-07-24",
+      "affected_levels": [
+        "fourth"
+      ],
+      "show_day": false,
+      "source_original": {
+        "row": 38,
+        "date": "10-24/07/2027",
+        "day": "Elective 4th",
+        "name": "Elective 4th",
+        "sha256": "7667e330393dc82e2193afc2be37f823ff323be7eabfa85c57b3f7ec7109be9e",
+        "corrections": null
+      }
+    },
+    {
+      "source_key": "approved-exam-2026-2027:row-39:item-1",
+      "name": "Radiology + Forensics",
+      "event_type": "other",
+      "start_date": "2027-07-18",
+      "end_date": "2027-07-31",
+      "affected_levels": [],
+      "show_day": false,
+      "source_original": {
+        "row": 39,
+        "date": "18/07/ - 31/07/2028",
+        "day": "Radiology + Forensics",
+        "name": "Radiology + Forensics",
+        "sha256": "7667e330393dc82e2193afc2be37f823ff323be7eabfa85c57b3f7ec7109be9e",
+        "corrections": "Owner confirmed July 18–31, 2027; level unspecified"
+      }
+    },
+    {
+      "source_key": "approved-exam-2026-2027:row-40:item-1",
+      "name": "Start of 6th year",
+      "event_type": "other",
+      "start_date": "2027-08-01",
+      "end_date": "2027-08-01",
+      "affected_levels": [
+        "sixth"
+      ],
+      "show_day": false,
+      "source_original": {
+        "row": 40,
+        "date": "01/08/2027",
+        "day": "Start of 6th year",
+        "name": "Start of 6th year",
+        "sha256": "7667e330393dc82e2193afc2be37f823ff323be7eabfa85c57b3f7ec7109be9e",
+        "corrections": null
+      }
+    },
+    {
+      "source_key": "approved-exam-2026-2027:row-41:item-1",
+      "name": "Itroductory (for 3rd year)",
+      "event_type": "other",
+      "start_date": "2027-07-25",
+      "end_date": "2027-08-21",
+      "affected_levels": [
+        "third"
+      ],
+      "show_day": false,
+      "source_original": {
+        "row": 41,
+        "date": "25/07/-21/082027",
+        "day": "Itroductory (for 3rd year)",
+        "name": "Itroductory (for 3rd year)",
+        "sha256": "7667e330393dc82e2193afc2be37f823ff323be7eabfa85c57b3f7ec7109be9e",
+        "corrections": "Owner confirmed July 25–August 21, 2027"
+      }
+    },
+    {
+      "source_key": "approved-exam-2026-2027:row-42:item-1",
+      "name": "Start of 5th Year",
+      "event_type": "other",
+      "start_date": "2027-08-24",
+      "end_date": "2027-08-24",
+      "affected_levels": [
+        "fifth"
+      ],
+      "show_day": false,
+      "source_original": {
+        "row": 42,
+        "date": "24/08/2027",
+        "day": "Start of 5th Year",
+        "name": "Start of 5th Year",
+        "sha256": "7667e330393dc82e2193afc2be37f823ff323be7eabfa85c57b3f7ec7109be9e",
+        "corrections": null
+      }
+    }
+  ]
+}

@@ -273,7 +273,7 @@ export function App() {
                 <Route path="/meetings/repositories" element={<MeetingRepositoriesPage />} />
                 <Route path="/finance/confidential-documents" element={<ProtectedRoute requiredPermission="confidential_finance.manage"><ConfidentialFinancialVaultsPage /></ProtectedRoute>} />
                 <Route path="/meetings/:id" element={<MeetingDetailsPage />} />
-                <Route path="/academic/calendar" element={<AcademicCalendarPage />} />
+                <Route path="/academic/calendar" element={<ProtectedRoute requiredPermission="academic_years.view"><AcademicCalendarPage /></ProtectedRoute>} />
 
                 <Route path="/evaluations" element={<EvaluationFormsPage />} />
                 <Route path="/operational/reports" element={<ReportsDashboard />} />

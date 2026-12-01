@@ -3,11 +3,14 @@
 namespace App\Http\Controllers\Api\V1;
 
 use App\Http\Controllers\Controller;
+use App\Http\Resources\V1\AcademicYearResource;
 use App\Http\Responses\ApiResponse;
 use App\Models\AcademicCalendarEvent;
 use App\Models\AcademicYear;
 use App\Models\ClinicalPeriod;
-use App\Models\Rotation;
+use App\Models\ClinicalPeriodLevelDate;
+use App\Services\AcademicExamCalendar;
+use Barryvdh\DomPDF\Facade\Pdf;
 use Carbon\Carbon;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -17,163 +20,146 @@ use Illuminate\Validation\ValidationException;
 
 class AcademicCalendarEventController extends Controller
 {
+    public function __construct(private AcademicExamCalendar $calendar) {}
+
     public function index(Request $request): JsonResponse
     {
-        $events = AcademicCalendarEvent::query()
-            ->with('academicYear:id,code')
-            ->when($request->integer('academic_year_id'), fn ($query, $yearId) => $query->where('academic_year_id', $yearId))
-            ->orderBy('start_date')
-            ->get()
-            ->map(fn (AcademicCalendarEvent $event) => $this->eventPayload($event));
+        $request->validate(['academic_year_id' => ['nullable', 'integer', 'exists:academic_years,id'], 'per_page' => ['nullable', 'integer', 'min:1', 'max:100']]);
+        $events = AcademicCalendarEvent::query()->when($request->integer('academic_year_id'), fn ($q, $id) => $q->where('academic_year_id', $id))
+            ->orderBy('start_date')->orderBy('id')->paginate($request->integer('per_page') ?: 25);
 
-        return ApiResponse::success($events);
+        return ApiResponse::success($events->getCollection()->map(fn ($event) => $this->calendar->payload($event)), null,
+            ['current_page' => $events->currentPage(), 'last_page' => $events->lastPage(), 'total' => $events->total()]);
     }
 
     public function overview(AcademicYear $academicYear): JsonResponse
     {
-        $events = AcademicCalendarEvent::query()
-            ->where('academic_year_id', $academicYear->id)
-            ->with('academicYear:id,code')
-            ->orderBy('start_date')
-            ->get()
-            ->map(fn (AcademicCalendarEvent $event) => $this->eventPayload($event));
-
-        $rotations = Rotation::query()
-            ->where('academic_year_id', $academicYear->id)
-            ->with([
-                'clinicalPeriod.levelDates',
-                'blocks' => fn ($query) => $query->orderBy('from_week'),
-                'distributionVersions' => fn ($query) => $query->latest('id'),
-            ])
-            ->orderBy('academic_level')
-            ->orderBy('start_date')
-            ->get()
-            ->map(fn (Rotation $rotation) => [
-                'id' => $rotation->id,
-                'code' => $rotation->code,
-                'name' => $rotation->name,
-                'academic_level' => $rotation->academic_level,
-                'start_date' => $rotation->start_date?->toDateString(),
-                'end_date' => $rotation->end_date?->toDateString(),
-                'duration_weeks' => $rotation->duration_weeks,
-                'status' => $rotation->status,
-                'schedule_scope' => $rotation->schedule_scope,
-                'clinical_period' => $rotation->clinicalPeriod ? $this->periodPayload($rotation->clinicalPeriod) : null,
-                'blocks' => $rotation->blocks->map(fn ($block) => [
-                    'id' => $block->id,
-                    'block_code' => $block->block_code,
-                    'from_week' => $block->from_week,
-                    'to_week' => $block->to_week,
-                ])->values(),
-                'distribution_status' => $rotation->distributionVersions->first()?->status,
-            ]);
-
         return ApiResponse::success([
-            'academic_year' => $academicYear,
+            'academic_year' => (new AcademicYearResource($academicYear))->resolve(),
             'periods' => $academicYear->clinicalPeriods()->with('levelDates')->orderBy('sequence')->get()
                 ->map(fn (ClinicalPeriod $period) => $this->periodPayload($period)),
-            'events' => $events,
-            'rotations' => $rotations,
         ]);
+    }
+
+    public function table(Request $request, AcademicYear $academicYear): JsonResponse
+    {
+        $request->validate(['academic_level' => ['nullable', Rule::in(['all', ...AcademicExamCalendar::LEVELS])], 'locale' => ['nullable', Rule::in(['ar', 'en'])],
+            'page' => ['nullable', 'integer', 'min:1'], 'per_page' => ['nullable', 'integer', 'min:10', 'max:50']]);
+        $rows = $this->calendar->rows($academicYear, $request->query('academic_level') ?: 'all', $request->query('locale') ?: app()->getLocale());
+        $page = $request->integer('page') ?: 1;
+        $size = $request->integer('per_page') ?: 24;
+
+        return ApiResponse::success($rows->slice(($page - 1) * $size, $size)->values(), null,
+            ['current_page' => $page, 'last_page' => max(1, (int) ceil($rows->count() / $size)), 'total' => $rows->count(), 'per_page' => $size]);
+    }
+
+    public function pdf(Request $request, AcademicYear $academicYear)
+    {
+        $data = $request->validate(['academic_level' => ['nullable', Rule::in(['all', ...AcademicExamCalendar::LEVELS])], 'locale' => ['nullable', Rule::in(['ar', 'en'])]]);
+        $locale = $data['locale'] ?? app()->getLocale();
+        $level = $data['academic_level'] ?? 'all';
+
+        return Pdf::loadView('reports.academic_exam_calendar', ['year' => $academicYear, 'locale' => $locale, 'level' => $level,
+            'rows' => $this->calendar->rows($academicYear, $level, $locale)])
+            ->setPaper('a4', 'portrait')->setOptions(['isRemoteEnabled' => false, 'defaultFont' => 'DejaVu Sans', 'fontHeightRatio' => 0.75])
+            ->download('exam-calendar-'.str_replace('/', '-', $academicYear->code).'-'.$level.'-'.$locale.'.pdf');
     }
 
     public function store(Request $request): JsonResponse
     {
-        $event = AcademicCalendarEvent::create($this->validatedData($request));
+        $event = DB::transaction(function () use ($request) {
+            $data = $this->calendar->validate($request);
+            AcademicYear::whereKey($data['academic_year_id'])->lockForUpdate()->firstOrFail();
+            $event = AcademicCalendarEvent::create($data)->fresh();
+            $this->calendar->audit('calendar_event.created', AcademicCalendarEvent::class, $event->id, [], $this->calendar->payload($event), $request->user()->id);
 
-        return ApiResponse::success($this->eventPayload($event->load('academicYear:id,code')), 'تمت إضافة الحدث إلى التقويم.', [], 201);
+            return $event;
+        });
+
+        return ApiResponse::success($this->calendar->payload($event), null, [], 201);
     }
 
     public function update(Request $request, AcademicCalendarEvent $event): JsonResponse
     {
-        $event->update($this->validatedData($request, $event));
+        $saved = DB::transaction(function () use ($request, $event) {
+            AcademicYear::whereKey($event->academic_year_id)->lockForUpdate()->firstOrFail();
+            $saved = AcademicCalendarEvent::whereKey($event->id)->lockForUpdate()->firstOrFail();
+            $data = $this->calendar->validate($request, $saved);
+            $before = $this->calendar->payload($saved);
+            $saved->update($data);
+            $saved->refresh();
+            $this->calendar->audit('calendar_event.updated', AcademicCalendarEvent::class, $saved->id, $before, $this->calendar->payload($saved), $request->user()->id);
 
-        return ApiResponse::success($this->eventPayload($event->fresh()->load('academicYear:id,code')), 'تم تحديث الحدث بنجاح.');
+            return $saved;
+        });
+
+        return ApiResponse::success($this->calendar->payload($saved));
     }
 
-    public function destroy(AcademicCalendarEvent $event): JsonResponse
+    public function destroy(Request $request, AcademicCalendarEvent $event): JsonResponse
     {
-        $event->delete();
+        $data = $request->validate(['version' => ['required', 'string', 'size:64']]);
+        DB::transaction(function () use ($request, $event, $data) {
+            AcademicYear::whereKey($event->academic_year_id)->lockForUpdate()->firstOrFail();
+            $saved = AcademicCalendarEvent::whereKey($event->id)->lockForUpdate()->firstOrFail();
+            if (! hash_equals($this->calendar->version($saved), $data['version'])) {
+                throw ValidationException::withMessages(['version' => [__('academic_calendar.changed')]]);
+            }
+            $before = $this->calendar->payload($saved);
+            $saved->delete();
+            $this->calendar->audit('calendar_event.deleted', AcademicCalendarEvent::class, $saved->id, $before, [], $request->user()->id);
+        });
 
-        return ApiResponse::success(null, 'تم حذف الحدث من التقويم.');
+        return ApiResponse::success(null);
     }
 
     public function storePeriod(Request $request): JsonResponse
     {
-        [$data, $levelDates] = $this->validatedPeriodData($request);
-        $period = DB::transaction(function () use ($data, $levelDates) {
+        $period = DB::transaction(function () use ($request) {
+            [$data, $levelDates] = $this->validatedPeriodData($request);
             $period = ClinicalPeriod::create($data);
             $this->syncLevelDates($period, $levelDates);
+            $this->calendar->audit('clinical_period.created', ClinicalPeriod::class, $period->id, [], $this->periodPayload($period), $request->user()->id);
 
             return $period;
         });
 
-        return ApiResponse::success($this->periodPayload($period), 'تمت إضافة الفترة السريرية.', [], 201);
+        return ApiResponse::success($this->periodPayload($period), null, [], 201);
     }
 
     public function updatePeriod(Request $request, ClinicalPeriod $period): JsonResponse
     {
-        [$data, $levelDates] = $this->validatedPeriodData($request, $period);
-        DB::transaction(function () use ($period, $data, $levelDates) {
+        DB::transaction(function () use ($period, $request) {
+            AcademicYear::whereKey($period->academic_year_id)->lockForUpdate()->firstOrFail();
+            $period->refresh();
+            [$data, $levelDates] = $this->validatedPeriodData($request, $period);
+            $before = $this->periodPayload($period);
             $period->update($data);
             $this->syncLevelDates($period, $levelDates);
+            $this->calendar->audit('clinical_period.updated', ClinicalPeriod::class, $period->id, $before, $this->periodPayload($period->fresh()), $request->user()->id);
         });
 
-        return ApiResponse::success($this->periodPayload($period->fresh()), 'تم تحديث الفترة السريرية.');
+        return ApiResponse::success($this->periodPayload($period->fresh()));
     }
 
-    public function destroyPeriod(ClinicalPeriod $period): JsonResponse
+    public function destroyPeriod(Request $request, ClinicalPeriod $period): JsonResponse
     {
-        if ($period->rotations()->exists()) {
-            throw \Illuminate\Validation\ValidationException::withMessages([
-                'period' => ['لا يمكن حذف الفترة لوجود جداول توزيع مرتبطة بها.'],
-            ]);
-        }
-        $period->delete();
-        return ApiResponse::success(null, 'تم حذف الفترة السريرية.');
-    }
+        $data = $request->validate(['version' => ['nullable', 'string', 'size:64']]);
+        DB::transaction(function () use ($request, $period, $data) {
+            AcademicYear::whereKey($period->academic_year_id)->lockForUpdate()->firstOrFail();
+            $period->refresh();
+            if (isset($data['version']) && ! hash_equals($this->periodPayload($period)['version'], $data['version'])) {
+                throw ValidationException::withMessages(['version' => [__('academic_calendar.changed')]]);
+            }
+            if ($period->rotations()->exists()) {
+                throw ValidationException::withMessages(['period' => [__('academic_calendar.period_used')]]);
+            }
+            $before = $this->periodPayload($period);
+            $period->delete();
+            $this->calendar->audit('clinical_period.deleted', ClinicalPeriod::class, $period->id, $before, [], $request->user()->id);
+        });
 
-    private function validatedData(Request $request, ?AcademicCalendarEvent $event = null): array
-    {
-        $required = $event ? 'sometimes' : 'required';
-        $data = $request->validate([
-            'academic_year_id' => [$required, 'integer', 'exists:academic_years,id'],
-            'name' => [$required, 'string', 'max:255'],
-            'event_type' => [$required, Rule::in(['rotation', 'exam', 'holiday', 'break', 'registration', 'graduation', 'other'])],
-            'start_date' => [$required, 'date'],
-            'end_date' => [$required, 'date', 'after_or_equal:start_date'],
-            'affected_levels' => ['nullable', 'array'],
-            'affected_levels.*' => [Rule::in(['fourth', 'fifth', 'sixth'])],
-            'suspends_clinical_training' => ['sometimes', 'boolean'],
-            'notes' => ['nullable', 'string', 'max:3000'],
-        ]);
-
-        $year = AcademicYear::findOrFail($data['academic_year_id'] ?? $event?->academic_year_id);
-        $start = $data['start_date'] ?? $event?->start_date->toDateString();
-        $end = $data['end_date'] ?? $event?->end_date->toDateString();
-        abort_if($start < $year->start_date->toDateString() || $end > $year->end_date->toDateString(), 422, 'يجب أن يقع الحدث ضمن بداية ونهاية العام الأكاديمي المحدد.');
-
-        if (array_key_exists('affected_levels', $data)) {
-            $data['affected_levels'] = empty($data['affected_levels']) ? null : implode(',', $data['affected_levels']);
-        }
-
-        return $data;
-    }
-
-    private function eventPayload(AcademicCalendarEvent $event): array
-    {
-        return [
-            'id' => $event->id,
-            'academic_year_id' => $event->academic_year_id,
-            'academic_year' => $event->academicYear?->only(['id', 'code']),
-            'name' => $event->name,
-            'event_type' => $event->event_type,
-            'start_date' => $event->start_date?->toDateString(),
-            'end_date' => $event->end_date?->toDateString(),
-            'affected_levels' => $event->affected_levels ? explode(',', $event->affected_levels) : [],
-            'suspends_clinical_training' => $event->suspends_clinical_training,
-            'notes' => $event->notes,
-        ];
+        return ApiResponse::success(null);
     }
 
     /**
@@ -183,6 +169,7 @@ class AcademicCalendarEventController extends Controller
     {
         $required = $period ? 'sometimes' : 'required';
         $data = $request->validate([
+            'version' => ['nullable', 'string', 'size:64'],
             'academic_year_id' => [$required, 'integer', 'exists:academic_years,id'],
             'code' => [$required, 'string', 'max:20'],
             'name_ar' => [$required, 'string', 'max:255'],
@@ -200,7 +187,19 @@ class AcademicCalendarEventController extends Controller
             'level_dates.*.weeks_count' => ['required_with:level_dates', 'integer', 'min:1', 'max:52'],
         ]);
         $yearId = (int) ($data['academic_year_id'] ?? $period?->academic_year_id);
-        $year = AcademicYear::findOrFail($yearId);
+        if ($period && (int) $period->academic_year_id !== $yearId) {
+            throw ValidationException::withMessages(['academic_year_id' => [__('academic_calendar.period_move')]]);
+        }
+        $year = AcademicYear::whereKey($yearId)->lockForUpdate()->firstOrFail();
+        if ($period && isset($data['version']) && ! hash_equals($this->periodPayload($period)['version'], $data['version'])) {
+            throw ValidationException::withMessages(['version' => [__('academic_calendar.changed')]]);
+        }
+        foreach (['code', 'sequence'] as $field) {
+            $value = $data[$field] ?? $period?->$field;
+            if (ClinicalPeriod::where('academic_year_id', $yearId)->where($field, $value)->when($period, fn ($q) => $q->whereKeyNot($period->id))->exists()) {
+                throw ValidationException::withMessages([$field => [__('academic_calendar.period_duplicate')]]);
+            }
+        }
 
         $levelDates = collect($data['level_dates'] ?? []);
         if ($levelDates->isEmpty() && $period) {
@@ -221,7 +220,7 @@ class AcademicCalendarEventController extends Controller
             ]);
         }
         if ($levelDates->count() !== 3 || $levelDates->pluck('academic_level')->sort()->values()->all() !== ['fifth', 'fourth', 'sixth']) {
-            throw ValidationException::withMessages(['level_dates' => ['يجب تحديد تواريخ الفترات للسنة الرابعة والخامسة والسادسة.']]);
+            throw ValidationException::withMessages(['level_dates' => [__('academic_calendar.period_dates_required')]]);
         }
 
         $normalized = [];
@@ -231,16 +230,16 @@ class AcademicCalendarEventController extends Controller
             $weeks = (int) $item['weeks_count'];
             $key = "level_dates.{$index}.start_date";
             if ($end->lt($start)) {
-                throw ValidationException::withMessages([$key => ['يجب أن يكون تاريخ النهاية بعد تاريخ البداية أو مساوياً له.']]);
+                throw ValidationException::withMessages([$key => [__('academic_calendar.date_order')]]);
             }
             if ($start->lt($year->start_date) || $end->gt($year->end_date)) {
-                throw ValidationException::withMessages([$key => ['يجب أن تقع فترة هذه السنة كاملة ضمن العام الأكاديمي.']]);
+                throw ValidationException::withMessages([$key => [__('academic_calendar.period_bounds')]]);
             }
             if ($start->copy()->addWeeks($weeks)->subDay()->gt($end)) {
-                throw ValidationException::withMessages(["level_dates.{$index}.weeks_count" => ['عدد الأسابيع لا يتسع ضمن تاريخ بداية ونهاية الفترة المحددين.']]);
+                throw ValidationException::withMessages(["level_dates.{$index}.weeks_count" => [__('academic_calendar.period_weeks')]]);
             }
 
-            $overlap = \App\Models\ClinicalPeriodLevelDate::query()
+            $overlap = ClinicalPeriodLevelDate::query()
                 ->where('academic_level', $item['academic_level'])
                 ->whereHas('clinicalPeriod', fn ($query) => $query->where('academic_year_id', $yearId)
                     ->when($period, fn ($periodQuery) => $periodQuery->whereKeyNot($period->id)))
@@ -248,7 +247,7 @@ class AcademicCalendarEventController extends Controller
                 ->whereDate('end_date', '>=', $start->toDateString())
                 ->exists();
             if ($overlap) {
-                throw ValidationException::withMessages([$key => ['تتداخل هذه الفترة مع فترة أخرى للسنة الدراسية نفسها.']]);
+                throw ValidationException::withMessages([$key => [__('academic_calendar.period_overlap')]]);
             }
             $normalized[] = [
                 'academic_level' => $item['academic_level'],
@@ -263,7 +262,7 @@ class AcademicCalendarEventController extends Controller
         $data['start_date'] = $starts->min();
         $data['end_date'] = $ends->max();
         $data['weeks_count'] = collect($normalized)->max('weeks_count');
-        unset($data['level_dates']);
+        unset($data['level_dates'], $data['version']);
 
         return [$data, $normalized];
     }
@@ -289,7 +288,7 @@ class AcademicCalendarEventController extends Controller
             'weeks_count' => $item->weeks_count,
         ])->sortBy(fn ($item) => array_search($item['academic_level'], ['fourth', 'fifth', 'sixth'], true))->values();
 
-        return [
+        $payload = [
             'id' => $period->id,
             'academic_year_id' => $period->academic_year_id,
             'code' => $period->code,
@@ -303,5 +302,9 @@ class AcademicCalendarEventController extends Controller
             'notes' => $period->notes,
             'level_dates' => $levelDates,
         ];
+        $payload['version'] = hash('sha256', json_encode($payload, JSON_UNESCAPED_UNICODE));
+        $payload['rotations_count'] = $period->rotations_count ?? $period->rotations()->count();
+
+        return $payload;
     }
 }

@@ -2,12 +2,16 @@
 
 namespace Tests\Feature;
 
+use App\Models\AcademicCalendarEvent;
 use App\Models\AcademicYear;
 use App\Models\ClinicalPeriod;
+use App\Models\ClinicalPeriodLevelDate;
 use App\Models\Permission;
 use App\Models\Role;
 use App\Models\Rotation;
 use App\Models\User;
+use App\Services\AcademicExamCalendar;
+use App\Services\ApprovedExamCalendarImporter;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
 
@@ -16,13 +20,13 @@ class AcademicCalendarWorkflowTest extends TestCase
     use RefreshDatabase;
 
     private User $user;
+
     private AcademicYear $year;
 
     protected function setUp(): void
     {
         parent::setUp();
-        $permissions = collect(['academic_years.view', 'academic_years.manage'])->map(fn (string $code) =>
-            Permission::firstOrCreate(['code' => $code], ['module' => 'Academic Years', 'action' => 'MANAGE', 'description_key' => $code])
+        $permissions = collect(['academic_years.view', 'academic_years.manage'])->map(fn (string $code) => Permission::firstOrCreate(['code' => $code], ['module' => 'Academic Years', 'action' => 'MANAGE', 'description_key' => $code])
         );
         $role = Role::create(['code' => 'CALENDAR_MANAGER', 'name_key' => 'calendar.manager']);
         foreach ($permissions as $permission) {
@@ -34,6 +38,8 @@ class AcademicCalendarWorkflowTest extends TestCase
             'code' => '2026/2027',
             'start_date' => '2026-08-01',
             'end_date' => '2027-07-31',
+            'semester1_start' => '2026-09-01', 'semester1_end' => '2027-01-15',
+            'semester2_start' => '2027-02-01', 'semester2_end' => '2027-06-15',
         ]);
     }
 
@@ -50,7 +56,8 @@ class AcademicCalendarWorkflowTest extends TestCase
         ])->assertCreated()->assertJsonPath('data.affected_levels.0', 'sixth');
 
         $eventId = $response->json('data.id');
-        $this->actingAs($this->user)->putJson("/api/v1/academic-calendar-events/{$eventId}", [
+        $updated = $this->actingAs($this->user)->putJson("/api/v1/academic-calendar-events/{$eventId}", [
+            'version' => $response->json('data.version'),
             'academic_year_id' => $this->year->id,
             'name' => 'امتحان الجراحة النهائي',
             'event_type' => 'exam',
@@ -60,11 +67,11 @@ class AcademicCalendarWorkflowTest extends TestCase
             'suspends_clinical_training' => true,
         ])->assertOk()->assertJsonPath('data.name', 'امتحان الجراحة النهائي');
 
-        $this->actingAs($this->user)->deleteJson("/api/v1/academic-calendar-events/{$eventId}")->assertOk();
-        $this->assertDatabaseMissing('academic_calendar_events', ['id' => $eventId]);
+        $this->actingAs($this->user)->deleteJson("/api/v1/academic-calendar-events/{$eventId}", ['version' => $updated->json('data.version')])->assertOk();
+        $this->assertSoftDeleted('academic_calendar_events', ['id' => $eventId]);
     }
 
-    public function test_overview_combines_calendar_events_with_distribution_rotations(): void
+    public function test_overview_keeps_period_management_without_loading_distribution_rotations(): void
     {
         Rotation::create([
             'academic_year_id' => $this->year->id,
@@ -80,7 +87,8 @@ class AcademicCalendarWorkflowTest extends TestCase
         $this->actingAs($this->user)->getJson("/api/v1/academic-calendar-overview/{$this->year->id}")
             ->assertOk()
             ->assertJsonPath('data.academic_year.code', '2026/2027')
-            ->assertJsonPath('data.rotations.0.code', 'Y6-R1');
+            ->assertJsonMissingPath('data.rotations');
+        $this->assertDatabaseHas('rotations', ['code' => 'Y6-R1']);
     }
 
     public function test_event_dates_must_stay_inside_the_selected_academic_year(): void
@@ -179,5 +187,93 @@ class AcademicCalendarWorkflowTest extends TestCase
 
         $this->assertDatabaseCount('clinical_periods', 2);
         $this->assertDatabaseCount('clinical_period_level_dates', 6);
+    }
+
+    public function test_approved_source_is_imported_once_with_confirmed_corrections_and_editable_entries(): void
+    {
+        $importer = app(ApprovedExamCalendarImporter::class);
+        $this->assertSame(44, $importer->import());
+        $calendar = app(AcademicExamCalendar::class);
+        $this->assertCount(42, $calendar->rows($this->year, 'all', 'ar'));
+        $events = AcademicCalendarEvent::all();
+        $this->assertSame('2027-05-14', $events->firstWhere('name', 'OSCE Surgery 6th')->start_date->toDateString());
+        $this->assertSame('2027-07-31', $events->firstWhere('name', 'Radiology + Forensics')->end_date->toDateString());
+        $this->assertSame('sixth', $events->firstWhere('name', 'مناقشة مشاريع التخرج')->affected_levels);
+        $this->assertSame('fifth', $events->firstWhere('name', 'Family Medicine 5th')->affected_levels);
+        $this->assertSame('2027-08-21', $events->firstWhere('name', 'Itroductory (for 3rd year)')->end_date->toDateString());
+        $this->assertSame('الخميس', $calendar->rows($this->year, 'fourth', 'ar')->first(fn ($r) => $r['date_label'] === '08/07/2027')['day_label']);
+        $this->assertSame(0, $events->where('suspends_clinical_training', true)->count());
+        $this->assertCount(0, $calendar->events($this->year, 'fourth')->filter(fn ($e) => str_contains($e->name, '6th')));
+        $event = $events->first();
+        $this->actingAs($this->user)->putJson('/api/v1/academic-calendar-events/'.$event->id, ['name' => 'موعد معدل', 'version' => $calendar->version($event)])->assertOk();
+        $this->assertSame(0, $importer->import());
+        $this->assertSame('موعد معدل', $event->fresh()->name);
+        $event->delete();
+        $this->assertSame(0, $importer->import());
+        $this->assertSoftDeleted($event);
+        $this->assertDatabaseHas('audit_logs', ['action' => 'calendar_event.imported']);
+    }
+
+    public function test_calendar_rejects_stale_updates_and_protects_permissions_and_source_metadata(): void
+    {
+        app(ApprovedExamCalendarImporter::class)->import();
+        $event = AcademicCalendarEvent::first();
+        $version = app(AcademicExamCalendar::class)->version($event);
+        $this->actingAs($this->user)->putJson('/api/v1/academic-calendar-events/'.$event->id, ['name' => 'Changed', 'version' => $version])->assertOk();
+        $this->putJson('/api/v1/academic-calendar-events/'.$event->id, ['name' => 'Overwrite', 'version' => $version])->assertUnprocessable()->assertJsonValidationErrors('version');
+        $this->deleteJson('/api/v1/academic-calendar-events/'.$event->id, ['version' => $version])->assertUnprocessable();
+        $reader = User::factory()->create();
+        $role = Role::create(['code' => 'CALENDAR_READER', 'name_key' => 'calendar.reader']);
+        $role->permissions()->attach(Permission::where('code', 'academic_years.view')->first(), ['scope_type' => 'global']);
+        $reader->roles()->attach($role);
+        $this->actingAs($reader)->getJson('/api/v1/academic-calendar/'.$this->year->id.'/table?academic_level=fourth&locale=en')->assertOk()->assertJsonMissingPath('data.0.events.0.source_original');
+        $this->postJson('/api/v1/academic-calendar-events', [])->assertForbidden();
+        $this->deleteJson('/api/v1/academic-calendar-events/'.$event->id, ['version' => $version])->assertForbidden();
+        $this->actingAs(User::factory()->create())->getJson('/api/v1/academic-calendar/'.$this->year->id.'/pdf')->assertForbidden();
+    }
+
+    public function test_table_groups_multiple_exams_and_pdf_exports_all_pages_in_both_languages(): void
+    {
+        app(ApprovedExamCalendarImporter::class)->import();
+        $this->actingAs($this->user)->getJson('/api/v1/academic-calendar/'.$this->year->id.'/table?per_page=24&locale=en')->assertOk()->assertJsonCount(24, 'data')->assertJsonPath('meta.total', 42)->assertJsonPath('meta.last_page', 2);
+        $this->getJson('/api/v1/academic-calendar/'.$this->year->id.'/table?academic_level=&locale=&page=&per_page=')->assertOk()->assertJsonPath('meta.total', 42);
+        $this->getJson('/api/v1/academic-calendar/'.$this->year->id.'/table?academic_level=invalid')->assertUnprocessable();
+        $rows = app(AcademicExamCalendar::class)->rows($this->year, 'all', 'en');
+        $this->assertCount(2, $rows->first(fn ($r) => $r['date_label'] === '21/06/2027')['events']);
+        $this->assertSame('07-10/06/2027', $rows->first(fn ($r) => $r['events'][0]['name'] === 'مناقشة مشاريع التخرج')['date_label']);
+        foreach (['ar', 'en'] as $locale) {
+            $response = $this->get('/api/v1/academic-calendar/'.$this->year->id.'/pdf?locale='.$locale)->assertOk()->assertHeader('content-type', 'application/pdf');
+            $this->assertStringStartsWith('%PDF-', $response->getContent());
+            if (getenv('CALENDAR_PDF_QA')) {
+                file_put_contents(base_path('../.cache/calendar/calendar-'.$locale.'.pdf'), $response->getContent());
+            }
+        }
+    }
+
+    public function test_year_edit_preserves_semesters_and_prevents_excluding_linked_records(): void
+    {
+        $this->year->update(['semester1_start' => '2026-09-01', 'semester1_end' => '2027-01-01']);
+        $this->actingAs($this->user)->putJson('/api/v1/academic-years/'.$this->year->id, ['notes' => 'Updated'])->assertOk()->assertJsonPath('data.semester1_start', '2026-09-01');
+        app(ApprovedExamCalendarImporter::class)->import();
+        $this->putJson('/api/v1/academic-years/'.$this->year->id, ['end_date' => '2027-06-01'])->assertUnprocessable();
+        $version = app(AcademicExamCalendar::class)->recordVersion($this->year->fresh());
+        $this->putJson('/api/v1/academic-years/'.$this->year->id, ['version' => $version, 'notes' => 'Newer'])->assertOk();
+        $this->putJson('/api/v1/academic-years/'.$this->year->id, ['version' => $version, 'notes' => 'Stale'])->assertUnprocessable();
+    }
+
+    public function test_new_year_has_three_complete_periods_and_duplicates_or_year_moves_are_rejected(): void
+    {
+        $response = $this->actingAs($this->user)->postJson('/api/v1/academic-years', ['code' => '2027/2028', 'start_date' => '2027-09-01', 'end_date' => '2028-08-31', 'status' => 'planned'])->assertCreated();
+        $yearId = $response->json('data.id');
+        $periods = ClinicalPeriod::where('academic_year_id', $yearId)->get();
+        $this->assertCount(3, $periods);
+        $this->assertSame(9, ClinicalPeriodLevelDate::whereIn('clinical_period_id', $periods->pluck('id'))->count());
+        $period = $periods->first();
+        $this->putJson('/api/v1/clinical-periods/'.$period->id, ['academic_year_id' => $this->year->id])->assertUnprocessable();
+        $this->putJson('/api/v1/clinical-periods/'.$period->id, ['code' => 'P2'])->assertUnprocessable()->assertJsonValidationErrors('code');
+        $this->putJson('/api/v1/clinical-periods/'.$period->id, ['sequence' => 2])->assertUnprocessable()->assertJsonValidationErrors('sequence');
+        $before = $this->getJson('/api/v1/academic-calendar-overview/'.$yearId)->json('data.periods.0');
+        $this->putJson('/api/v1/clinical-periods/'.$period->id, ['version' => $before['version'], 'name_ar' => 'New name'])->assertOk();
+        $this->putJson('/api/v1/clinical-periods/'.$period->id, ['version' => $before['version'], 'name_ar' => 'Stale'])->assertUnprocessable();
     }
 }
