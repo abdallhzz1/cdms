@@ -1,3 +1,4 @@
+import { reportCsvHeading } from '@/lib/reportBranding';
 import { useEffect, useState, type FormEvent } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import QRCode from 'qrcode';
@@ -174,7 +175,7 @@ export function StudentEventsPage() {
         ...rows.map(row => [row.student.university_number, ar ? row.student.full_name_ar : row.student.full_name_en || row.student.full_name_ar,
           levelLabel(row.student.academic_level), date(row.checked_in_at), row.source].map(safe).join(',')),
       ].join('\r\n');
-      const url = URL.createObjectURL(new Blob(['\uFEFF', csv], { type: 'text/csv;charset=utf-8' }));
+      const url = URL.createObjectURL(new Blob(['\uFEFF', reportCsvHeading, csv], { type: 'text/csv;charset=utf-8' }));
       const anchor = document.createElement('a'); anchor.href = url; anchor.download = `student-event-${event.id}-attendance.csv`;
       anchor.click(); window.setTimeout(() => URL.revokeObjectURL(url), 1000);
     } catch (exception) { setError(exception instanceof Error ? exception.message : tr('تعذر تصدير الكشف.','Could not export the register.')); }

@@ -593,6 +593,7 @@ class GroupRegistrationAdminController extends Controller
         return response()->streamDownload(function () use ($cycle, $rosters, $assignments) {
             $output = fopen('php://output', 'wb');
             fwrite($output, "\xEF\xBB\xBF");
+            \App\Support\ReportBranding::csvHeader($output);
             fputcsv($output, ['الرقم الجامعي', 'اسم الطالب', 'السنة', 'الحالة الأكاديمية', 'المجموعة الرئيسية', 'المجموعة الفرعية', 'حالة الاختيار', 'تاريخ الاختيار']);
             foreach ($rosters as $roster) {
                 $assignment = $assignments->get($roster->student_id);

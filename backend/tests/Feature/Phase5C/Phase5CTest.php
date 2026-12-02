@@ -1570,6 +1570,32 @@ class Phase5CTest extends TestCase
         $this->assertDatabaseCount('grade_entries', 2);
     }
 
+    public function test_final_osce_roster_is_limited_to_the_selected_assignments_clinical_period(): void
+    {
+        $this->supervisor1->update(['user_id'=>$this->admin->id]);
+        $role = Role::where('code','CLINICAL_SUPERVISOR')->firstOrFail();
+        $role->permissions()->syncWithoutDetaching(Permission::where('code','assessment.create')->pluck('id')->mapWithKeys(fn ($id) => [$id => ['scope_type'=>'global']])->all());
+        $this->admin->roles()->attach($role);
+        $this->course->assessmentComponents()->where('code','osce')->update(['max_score'=>25,'osce_entry_mode'=>'supervisor']);
+        $periods=[];
+        foreach ([1,2] as $number) $periods[] = \App\Models\ClinicalPeriod::create([
+            'academic_year_id'=>$this->rotation->academic_year_id,'code'=>'P'.$number,'name_ar'=>'الفترة '.$number,'name_en'=>'Period '.$number,
+            'sequence'=>$number,'start_date'=>'2026-09-01','end_date'=>'2026-11-30','weeks_count'=>12,'status'=>'active',
+        ]);
+        $this->rotation->update(['clinical_period_id'=>$periods[0]->id]);
+        $rotation=Rotation::factory()->create(['course_id'=>$this->course->id,'academic_year_id'=>$this->rotation->academic_year_id,'clinical_period_id'=>$periods[1]->id]);
+        $block=RotationBlock::factory()->create(['rotation_id'=>$rotation->id]);
+        $version=DistributionVersion::create(['rotation_id'=>$rotation->id,'status'=>'published','is_current'=>true]);
+        $this->assignment2->update(['supervisor_id'=>$this->supervisor1->id,'rotation_block_id'=>$block->id,'distribution_version_id'=>$version->id]);
+        $path='/api/v1/operational/my-supervisor-osce';
+        $catalog=$this->actingAs($this->admin)->getJson($path.'/groups')->assertOk()->assertJsonCount(2,'data.assignments');
+        $this->assertNotNull($catalog->json('data.assignments.0.rotation_block.rotation.clinical_period.id'));
+        $this->getJson($path.'?assignment_id='.$this->assignment1->id)->assertOk()->assertJsonCount(1,'data.students')->assertJsonPath('data.students.0.student.id',$this->student1->id);
+        $this->getJson($path.'?assignment_id='.$this->assignment2->id)->assertOk()->assertJsonCount(1,'data.students')->assertJsonPath('data.students.0.student.id',$this->student2->id);
+        $this->postJson($path,['assignment_id'=>$this->assignment1->id,'student_id'=>$this->student2->id,'osce_score'=>20])->assertForbidden();
+        $this->assertDatabaseCount('grade_entries',0);
+    }
+
     public function test_period_assessment_and_one_mini_osce_are_combined_inside_the_clinical_share(): void
     {
         $this->supervisor1->update(['user_id' => $this->admin->id]);

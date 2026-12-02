@@ -6,13 +6,11 @@ use Illuminate\Support\Str;
 use Maatwebsite\Excel\Concerns\FromArray;
 use Maatwebsite\Excel\Concerns\ShouldAutoSize;
 use Maatwebsite\Excel\Concerns\WithCustomStartCell;
-use Maatwebsite\Excel\Concerns\WithDrawings;
 use Maatwebsite\Excel\Concerns\WithEvents;
 use Maatwebsite\Excel\Concerns\WithHeadings;
 use Maatwebsite\Excel\Events\AfterSheet;
-use PhpOffice\PhpSpreadsheet\Worksheet\Drawing;
 
-class BrandedReportExport implements FromArray, WithHeadings, WithCustomStartCell, WithEvents, WithDrawings, ShouldAutoSize
+class BrandedReportExport implements FromArray, WithHeadings, WithCustomStartCell, WithEvents, ShouldAutoSize
 {
     public function __construct(
         private readonly string $title,
@@ -34,20 +32,6 @@ class BrandedReportExport implements FromArray, WithHeadings, WithCustomStartCel
     public function startCell(): string
     {
         return 'A7';
-    }
-
-    public function drawings(): Drawing
-    {
-        $drawing = new Drawing();
-        $drawing->setName('Hebron University Logo');
-        $drawing->setDescription('Hebron University');
-        $drawing->setPath(base_path('../frontend/src/assets/hebron.png'));
-        $drawing->setHeight(72);
-        $drawing->setCoordinates('A1');
-        $drawing->setOffsetX(8);
-        $drawing->setOffsetY(4);
-
-        return $drawing;
     }
 
     public function registerEvents(): array

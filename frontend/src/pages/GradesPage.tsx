@@ -1,3 +1,4 @@
+import { brandWorkbook } from '@/lib/reportBranding';
 import { useEffect, useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import ExcelJS from 'exceljs';
@@ -144,6 +145,7 @@ export function GradesPage() {
   const canDecideSheet = can('grades.approve') && hasSubmittedRows && !approvalStatusQuery.isLoading && (approvalStatus === null || approvalStatus?.can_act === true);
 
   const exportExcel = async () => {
+    try {
     const workbook = new ExcelJS.Workbook(); workbook.creator = 'Hebron University - Clinical Department';
     const sheet = workbook.addWorksheet(ar ? 'كشف العلامات' : 'Grade Sheet', { views: [{ rightToLeft: ar }] });
     const endColumn = String.fromCharCode(73 + Number(hasOsce) + Number(miniMax > 0));
@@ -157,8 +159,9 @@ export function GradesPage() {
     sheet.views=[{rightToLeft:ar,state:'frozen',ySplit:4}];
     sheet.autoFilter={from:{row:4,column:1},to:{row:4,column:9+Number(hasOsce)+Number(miniMax>0)}};
     sheet.columns = [{ width: 17 }, { width: 34 }, { width: 18 }, { width: 18 }, { width: 15 }, ...(miniMax > 0 ? [{ width: 15 }] : []), ...(hasOsce ? [{ width: 13 }] : []), { width: 14 }, { width: 16 }, { width: 20 }, { width: 30 }];
-    const buffer = await workbook.xlsx.writeBuffer(); const url = URL.createObjectURL(new Blob([buffer]));
+    await brandWorkbook(workbook);const buffer = await workbook.xlsx.writeBuffer(); const url = URL.createObjectURL(new Blob([buffer]));
     const anchor = document.createElement('a'); anchor.href = url; anchor.download = `grades-${selectedCourse?.code ?? 'course'}-${selectedYear?.code ?? 'year'}.xlsx`; anchor.click(); URL.revokeObjectURL(url);
+    } catch { setNotice({ ok:false, text:ar?'تعذر تصدير كشف العلامات. حاول مرة أخرى.':'Unable to export the grade sheet. Please try again.' }); }
   };
 
   if (assigned && visibleLevels.length === 0) return <EmptyAssignment ar={ar} />;

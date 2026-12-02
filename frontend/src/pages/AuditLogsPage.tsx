@@ -1,3 +1,4 @@
+import { reportCsvHeading, reportLetterheadHtml } from '@/lib/reportBranding';
 import { useState, useMemo } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { apiFetch } from '@/api/client';
@@ -60,7 +61,7 @@ export function AuditLogsPage() {
     ]);
 
     const csvContent =
-      '\uFEFF' +
+      '\uFEFF' + reportCsvHeading +
       `# ${tr('جامعة الخليل - كلية الطب والعلوم الصحية - الدائرة السريرية', 'Hebron University - Faculty of Medicine and Health Sciences - Clinical Department')}\n` +
       `# ${tr('تقرير سجل الحركات والتدقيق الأمني', 'Audit Logs Report')}\n` +
       `# ${tr('تاريخ الاستخراج:', 'Export date:')} ${new Date().toLocaleString(ar ? 'ar-PS' : 'en-GB')} | ${tr('المصدّر:', 'Exported by:')} ${user?.name || tr('مدير النظام', 'System administrator')}\n\n` +
@@ -104,6 +105,7 @@ export function AuditLogsPage() {
         </style>
       </head>
       <body>
+        ${reportLetterheadHtml}
         <div class="header">
           <h1>${tr('جامعة الخليل', 'Hebron University')}</h1>
           <h2>${tr('كلية الطب والعلوم الصحية - الدائرة السريرية (CDMS)', 'Faculty of Medicine and Health Sciences - Clinical Department (CDMS)')}</h2>
@@ -149,7 +151,7 @@ export function AuditLogsPage() {
           ${tr('توقيع وخاتم إقرار مدير النظام الفني - جامعة الخليل', 'Technical system administrator signature and seal - Hebron University')} © ${new Date().getFullYear()}
         </div>
 
-        <script>window.print();</script>
+        <script>window.onload=()=>{document.fonts.ready.then(()=>window.print())};</script>
       </body>
       </html>
     `;

@@ -11,7 +11,9 @@ th,td { border:1px solid #999; padding:5px 2px; text-align:center; vertical-alig
 th { background:#eee; font-size:8px; } td { height:25px; }
 .dates { font-size:6.5px; font-weight:normal; } .activity { font-size:7px; font-weight:normal; }
 .section { page-break-before:always; } .section:first-child { page-break-before:auto; }
-</style></head><body>
+</style>@include('reports.partials.branding-style')
+</head><body>
+@include('reports.partials.letterhead')
 @php
  $ar = app()->getLocale() !== 'en';
  $text = fn($value) => \App\Support\ArabicPdfText::visual((string)$value);
@@ -19,7 +21,7 @@ th { background:#eee; font-size:8px; } td { height:25px; }
  $headers = [__('distribution_report.site'),__('distribution_report.supervisor'),__('distribution_report.days')];
 @endphp
 @forelse($matrices as $matrix)
-<div class="section">
+<div class="section" @if($loop->first)style="page-break-before:auto"@endif>
 <h1>{{ $text(__('distribution_report.title')) }}</h1><h2>{{ $text($matrix['title']) }}</h2>
 <p>{{ $text(__('distribution_report.'.$matrix['status'])) }} · {{ $text(__('distribution_report.generated')) }}: {{ now()->format('Y-m-d H:i') }}</p>
 @if($matrix['breaks'])<p>{{ $text(implode(' | ', $matrix['breaks'])) }}</p>@endif

@@ -73,6 +73,7 @@ class AuditLogController extends Controller
         $callback = function () use ($query) {
             $out = fopen('php://output', 'w');
             fwrite($out, "\xEF\xBB\xBF");
+            \App\Support\ReportBranding::csvHeader($out);
             fputcsv($out, ['ID', 'Action', 'Entity', 'Entity ID', 'User', 'Timestamp']);
             foreach ($query->lazyByIdDesc(500, column: 'audit_logs.id') as $row) {
                 fputcsv($out, [

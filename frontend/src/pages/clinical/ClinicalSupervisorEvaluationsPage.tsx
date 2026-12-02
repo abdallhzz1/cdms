@@ -1,3 +1,4 @@
+import { ReportLetterhead } from '@/lib/reportBranding';
 import { useEffect, useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
@@ -294,7 +295,7 @@ export function ClinicalSupervisorEvaluationsPage() {
     );
 
   return (
-    <div className="mx-auto max-w-7xl space-y-5 pb-12">
+    <div className="mx-auto max-w-7xl space-y-5 pb-12"><ReportLetterhead printOnly/>
       <PageHeader
         title={tr("تقييم المشرفين السريريين", "Clinical Supervisor Evaluations")}
         description={tr("نموذج رسمي يركز على جودة الإشراف السريري، التقييم، المهنية، وسلامة بيئة تدريب الطلبة.", "An official evaluation of clinical supervision, assessment quality, professionalism, and the student learning environment.")}
@@ -317,8 +318,8 @@ export function ClinicalSupervisorEvaluationsPage() {
           {notice}
         </div>
       )}
-      <div className="grid gap-5 lg:grid-cols-[18rem_1fr]">
-        <Card className="h-fit rounded-3xl border-slate-200 p-4">
+      <div className="grid gap-5 lg:grid-cols-[18rem_1fr] print:block">
+        <Card className="h-fit rounded-3xl border-slate-200 p-4 print:hidden">
           <div className="mb-3 flex items-center gap-2">
             <History className="h-4 w-4 text-teal-600" />
             <h2 className="text-sm font-black">{tr("سجل التقييمات", "Evaluation history")}</h2>

@@ -1,3 +1,4 @@
+import { ReportLetterhead } from '@/lib/reportBranding';
 interface FormPrintViewProps {
   formType: 'individual' | 'group' | 'at_risk' | 'policy';
   data: any;
@@ -92,45 +93,8 @@ export function AdvisingFormPrintView({ formType, data, onClose }: FormPrintView
         {/* ========================================================================= */}
         {/* OFFICIAL FACULTY OF MEDICINE HEADER (EXACT REPLICA OF THE COLLEGE FORM) */}
         {/* ========================================================================= */}
-        <div className="border-2 border-slate-900 mb-6">
-          <div className="grid grid-cols-3 divide-x divide-x-reverse divide-slate-900 text-center items-center">
-            
-            {/* Faculty Header */}
-            <div className="p-3 space-y-1">
-              <h3 className="font-bold text-sm text-slate-900">{tr('جامعة الخليل', 'Hebron University')}</h3>
-              <h4 className="font-semibold text-xs text-slate-800">{tr('كلية الطب البشري', 'Faculty of Medicine')}</h4>
-              <p className="text-[11px] text-slate-700 font-medium">{tr('دائرة ضمان الجودة والتطوير', 'Quality Assurance & Development Dept')}</p>
-              <div className="pt-2 border-t border-slate-400">
-                <span className="font-bold text-xs text-slate-900">{tr('لجنة الإرشاد الأكاديمي', 'Academic Advising Committee')}</span>
-              </div>
-            </div>
-
-            {/* Center: University Logo Seal */}
-            <div className="p-2 flex flex-col items-center justify-center">
-              <img 
-                src="/assets/hebron-BZfyxO91.png" 
-                alt="Hebron University Logo" 
-                className="w-16 h-16 object-contain mx-auto"
-                onError={(e) => {
-                  (e.target as HTMLElement).style.display = 'none';
-                }}
-              />
-              <span className="text-[10px] font-bold text-slate-600 mt-1">1971</span>
-            </div>
-
-            {/* Left: English Header & Form Title */}
-            <div className="p-3 space-y-1 text-center dir-ltr">
-              <h3 className="font-bold text-xs text-slate-900">Hebron University</h3>
-              <h4 className="font-semibold text-[11px] text-slate-800">Faculty of Medicine</h4>
-              <p className="text-[10px] text-slate-700">Quality Assurance & Development Dept</p>
-              <div className="pt-2 border-t border-slate-400">
-                <span className="font-bold text-xs text-slate-900 block">{ar ? title.ar : title.en}</span>
-              </div>
-            </div>
-
-          </div>
-        </div>
-
+        <ReportLetterhead/>
+        <h1 className="mb-5 text-center text-lg font-bold">{ar ? title.ar : title.en}</h1>
         {/* ========================================================================= */}
         {/* FORM CONTENT BODY DEPENDING ON FORM TYPE */}
         {/* ========================================================================= */}

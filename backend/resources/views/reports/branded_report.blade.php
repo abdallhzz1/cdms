@@ -26,19 +26,11 @@
         .footer .left { float: left; direction: ltr; }
         .footer .right { float: right; }
     </style>
+@include('reports.partials.branding-style')
 </head>
 <body>
-    <div class="report-header">
-        @if($logoData)
-            <img class="logo" src="data:image/png;base64,{{ $logoData }}" alt="شعار جامعة الخليل">
-        @endif
-        <div class="identity">
-            <h1>{{ \App\Support\ArabicPdfText::visual($title) }}</h1>
-            <h2>{{ \App\Support\ArabicPdfText::visual('جامعة الخليل - كلية الطب - الدائرة السريرية') }}</h2>
-            <p>{{ \App\Support\ArabicPdfText::visual('نظام إدارة الدائرة السريرية') }}</p>
-        </div>
-    </div>
-
+@include('reports.partials.letterhead')
+    <h1>{{ \App\Support\ArabicPdfText::visual($title) }}</h1>
     <div class="footer">
         <span class="right">{{ \App\Support\ArabicPdfText::visual('صفحة') }} <span class="page"></span></span>
         <span class="left">Generated: {{ now()->format('Y-m-d H:i') }}</span>

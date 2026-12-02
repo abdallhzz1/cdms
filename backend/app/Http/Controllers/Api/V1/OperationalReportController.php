@@ -50,6 +50,7 @@ class OperationalReportController extends Controller
                         $row,
                     ))."\n");
                 };
+                \App\Support\ReportBranding::csvHeader($stream);
                 $writeRow($stream, $headings);
                 foreach ($rows as $row) {
                     $writeRow($stream, array_values((array) $row));

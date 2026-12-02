@@ -98,9 +98,10 @@
         .ltr { direction:ltr; text-align:left; unicode-bidi:embed; }
         .rtl { direction:rtl; text-align:right; unicode-bidi:embed; }
     </style>
+@include('reports.partials.branding-style')
 </head>
 <body>
-<h1>{{ $tr('جامعة الخليل كلية الطب البشري', 'Hebron University Faculty of Medicine') }}</h1>
+@include('reports.partials.letterhead')
 <h1>{{ $titles[$form->type] ?? $tr('نموذج متابعة سريرية', 'Clinical Monitoring Form') }}</h1>
 <p class="sub ltr">{{ $form->reference_number }} | R{{ $form->revision }}</p>
 

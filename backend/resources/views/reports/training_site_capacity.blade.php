@@ -2,7 +2,7 @@
 <html dir="rtl" lang="ar">
 <head>
     <meta charset="UTF-8">
-    <title>{{ $title }}</title>
+    <title>{{ \App\Support\ArabicPdfText::visual($title) }}</title>
     <style>
         body { font-family: 'DejaVu Sans', sans-serif; font-size: 12px; margin: 20px; }
         h1 { text-align: center; color: #111827; }
@@ -14,9 +14,11 @@
         .UNDER_CAPACITY { color: #16a34a; }
         .AT_CAPACITY { color: #2563eb; }
     </style>
+@include('reports.partials.branding-style')
 </head>
 <body>
-    <h1>{{ $title }}</h1>
+@include('reports.partials.letterhead')
+    <h1>{{ \App\Support\ArabicPdfText::visual($title) }}</h1>
     <p>Generated: {{ now()->toDateTimeString() }}</p>
     <table>
         <thead>
@@ -32,12 +34,12 @@
         <tbody>
             @foreach($sites as $site)
             <tr>
-                <td>{{ $site['site_name_ar'] ?? '' }}</td>
-                <td>{{ $site['capacity'] ?? 'N/A' }}</td>
-                <td>{{ $site['assigned'] }}</td>
-                <td>{{ $site['remaining'] ?? 'N/A' }}</td>
-                <td>{{ $site['utilization_percent'] ?? 'N/A' }}%</td>
-                <td class="{{ $site['status'] }}">{{ str_replace('_', ' ', $site['status']) }}</td>
+                <td>{{ \App\Support\ArabicPdfText::visual($site['site_name_ar'] ?? '') }}</td>
+                <td>{{ \App\Support\ArabicPdfText::visual($site['capacity'] ?? 'N/A') }}</td>
+                <td>{{ \App\Support\ArabicPdfText::visual($site['assigned']) }}</td>
+                <td>{{ \App\Support\ArabicPdfText::visual($site['remaining'] ?? 'N/A') }}</td>
+                <td>{{ \App\Support\ArabicPdfText::visual($site['utilization_percent'] ?? 'N/A') }}%</td>
+                <td class="{{ \App\Support\ArabicPdfText::visual($site['status']) }}">{{ str_replace('_', ' ', $site['status']) }}</td>
             </tr>
             @endforeach
         </tbody>

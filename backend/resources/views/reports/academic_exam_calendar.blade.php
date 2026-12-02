@@ -21,8 +21,10 @@
     .title { font-size: 12pt; line-height: 1.15; padding: 5pt; }
     .date { font-family: "DejaVu Sans", sans-serif; font-size: 8.5pt; direction: ltr; white-space: nowrap; }
     .entry { margin: 0; padding: 0; }
-</style></head>
+</style>@include('reports.partials.branding-style')
+</head>
 <body>
+@include('reports.partials.letterhead')
 <table>
     <colgroup><col style="width:27%"><col style="width:30%"><col style="width:43%"></colgroup>
     <thead>

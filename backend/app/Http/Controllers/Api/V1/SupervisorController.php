@@ -812,7 +812,7 @@ class SupervisorController extends Controller
             ->with([
                 'student:id,university_number,full_name_ar,full_name_en,batch_year,photo_url',
                 'studentSubgroup.group', 'rotationBlock.rotation.academicYear',
-                'rotationBlock.rotation.course.assessmentComponents', 'trainingSite:id,name_ar,name_en',
+                'rotationBlock.rotation.course.assessmentComponents', 'rotationBlock.rotation.clinicalPeriod', 'trainingSite:id,name_ar,name_en',
             ])->orderByDesc('id')->get()->filter(function (StudentClinicalAssignment $assignment) {
                 $osce = $assignment->rotationBlock?->rotation?->course?->assessmentComponents?->firstWhere('code', 'osce');
                 return $osce && (float) $osce->max_score > 0 && $osce->osce_entry_mode !== 'assistant';
@@ -929,12 +929,14 @@ class SupervisorController extends Controller
     /** Final OSCE spans the supervisor's current course/subgroup assignment, not one weekly rotation block. */
     private function osceAssignmentGroupQuery(StudentClinicalAssignment $assignment, int $courseId, int $yearId)
     {
+        $periodId = $assignment->rotationBlock?->rotation?->clinical_period_id;
         return StudentClinicalAssignment::query()
             ->where('supervisor_id', $assignment->supervisor_id)
             ->where('student_subgroup_id', $assignment->student_subgroup_id)
             ->when($assignment->student_subgroup_id === null, fn ($query) => $query->where('training_site_id', $assignment->training_site_id))
             ->whereHas('distributionVersion', fn ($query) => $query->where('status', 'published')->where('is_current', true))
-            ->whereHas('rotationBlock.rotation', fn ($query) => $query->where('course_id', $courseId)->where('academic_year_id', $yearId));
+            ->whereHas('rotationBlock.rotation', fn ($query) => $query->where('course_id', $courseId)->where('academic_year_id', $yearId)
+                ->when($periodId, fn ($q) => $q->where('clinical_period_id', $periodId), fn ($q) => $q->whereNull('clinical_period_id')));
     }
 
     private function persistWeeklyAssessment(

@@ -13,7 +13,7 @@ import { studentName, supervisorErrorMessage, type Assignment, type Student } fr
 
 type OsceRow = { student: Student; osce_score: string | number | null; grade_status: string | null };
 type OsceRoster = { course: { id: number; code: string; name_ar: string; name_en?: string | null }; academic_year_id: number; max_score: number; entry_mode?: 'assistant' | 'supervisor' | 'committee' | 'legacy_shared'; students: OsceRow[] };
-type OsceGroup = { key: string; assignmentId: number; courseAr: string; courseEn: string; group: string; subgroup: string; academicYear: string };
+type OsceGroup = { key: string; assignmentId: number; courseAr: string; courseEn: string; group: string; subgroup: string; academicYear: string; periodKey:string; periodAr:string; periodEn:string; sequence:number };
 
 function finalOsceGroups(assignments: Assignment[]): OsceGroup[] {
   const groups = new Map<string, OsceGroup>();
@@ -22,7 +22,9 @@ function finalOsceGroups(assignments: Assignment[]): OsceGroup[] {
     const academicYear = assignment.rotation_block?.rotation?.academic_year?.code;
     if (!course?.id || !academicYear) continue;
     const membership = assignment.student_subgroup_id ?? `site:${assignment.training_site_id ?? 'unknown'}`;
-    const key = [course.id, academicYear, membership].join('|');
+    const period = assignment.rotation_block?.rotation?.clinical_period;
+    const periodKey = `${academicYear}|${period?.id ?? 'annual'}`;
+    const key = [periodKey, course.id, membership].join('|');
     if (!groups.has(key)) {
       groups.set(key, {
         key, assignmentId: assignment.id,
@@ -30,6 +32,7 @@ function finalOsceGroups(assignments: Assignment[]): OsceGroup[] {
         courseEn: course.name_en ?? course.name_ar ?? course.code ?? 'Clinical course',
         group: assignment.student_subgroup?.group?.name ?? assignment.student_subgroup?.name ?? '—',
         subgroup: assignment.student_subgroup?.name ?? '—', academicYear,
+        periodKey, periodAr:period?.name_ar ?? 'جدول سنوي', periodEn:period?.name_en || period?.name_ar || 'Annual schedule', sequence:period?.sequence ?? 99,
       });
     }
   }
@@ -46,7 +49,11 @@ export function SupervisorOscePage() {
   const assignments = useQuery({ queryKey: ['supervisor-osce-groups'], queryFn: () => apiFetch<{ assignments: Assignment[] }>('/operational/my-supervisor-osce/groups'), enabled: allowed });
   const groups = useMemo(() => finalOsceGroups(assignments.data?.assignments ?? []), [assignments.data?.assignments]);
   const [groupKey, setGroupKey] = useState('');
-  const group = groups.find(item => item.key === groupKey) ?? groups[0];
+  const [periodKey, setPeriodKey] = useState('');
+  const periods = [...new Map(groups.map(item=>[item.periodKey,item])).values()].sort((a,b)=>b.academicYear.localeCompare(a.academicYear)||a.sequence-b.sequence);
+  const period = periods.find(item=>item.periodKey===periodKey) ?? periods[0];
+  const periodGroups = groups.filter(item=>item.periodKey===period?.periodKey);
+  const group = periodGroups.find(item => item.key === groupKey) ?? periodGroups[0];
   const roster = useQuery({ queryKey: ['supervisor-osce', group?.assignmentId], queryFn: () => apiFetch<OsceRoster>(`/operational/my-supervisor-osce?assignment_id=${group!.assignmentId}`), enabled: allowed && Boolean(group) });
   const [drafts, setDrafts] = useState<Record<number, string>>({});
   const [notice, setNotice] = useState('');
@@ -64,9 +71,12 @@ export function SupervisorOscePage() {
     <Link to="/supervisor/portal" className="inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-bold"><ArrowRight className="h-4 w-4" />{tr('الرجوع للوحة المشرف', 'Back to dashboard')}</Link>
     <PageHeader className="!mb-0" title={tr('OSCE النهائي', 'Final OSCE')} description={tr('علامة نهائية واحدة لكل طالب؛ سقفها من خطة المساق.', 'One final mark per student, using the course plan maximum.')} />
     {!groups.length ? <p className="rounded-2xl border border-slate-200 bg-white p-5 text-sm text-slate-600">{tr('لا توجد مجموعات مكلف بها.', 'No assigned groups.')}</p> : <>
-      <label className="block rounded-2xl border border-slate-200 bg-white p-3 text-xs font-bold text-slate-600 sm:p-4">{tr('المجموعة والمساق', 'Group and course')}
-        <select value={group?.key ?? ''} onChange={event => { setGroupKey(event.target.value); setNotice(''); save.reset(); }} className="mt-2 h-11 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm font-bold text-slate-900">{groups.map(item => <option key={item.key} value={item.key}>{ar ? item.courseAr : item.courseEn} — {item.group} ({item.subgroup}) · {item.academicYear}</option>)}</select>
-      </label>
+      <div className="grid gap-3 rounded-2xl border border-slate-200 bg-white p-3 sm:grid-cols-2 sm:p-4">
+        <label className="text-xs font-bold text-slate-600">{tr('الفترة السريرية','Clinical period')}<select disabled={save.isPending} value={period?.periodKey ?? ''} onChange={event=>{setPeriodKey(event.target.value);setGroupKey('');setNotice('');save.reset();}} className="mt-2 h-11 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm font-bold text-slate-900">{periods.map(item=><option key={item.periodKey} value={item.periodKey}>{ar?item.periodAr:item.periodEn} — {item.academicYear}</option>)}</select></label>
+        <label className="text-xs font-bold text-slate-600">{tr('المجموعة', 'Group')}
+          <select disabled={save.isPending} value={group?.key ?? ''} onChange={event => { setGroupKey(event.target.value); setNotice(''); save.reset(); }} className="mt-2 h-11 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm font-bold text-slate-900">{periodGroups.map(item => <option key={item.key} value={item.key}>{item.group} ({item.subgroup}) — {ar ? item.courseAr : item.courseEn}</option>)}</select>
+        </label>
+      </div>
       {roster.isLoading ? <LoadingState /> : roster.isError || !roster.data ? <ErrorState onRetry={() => roster.refetch()} /> : <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white">
         <header className="border-b border-slate-200 bg-teal-50/60 px-3 py-3 sm:px-4 sm:py-4"><h2 className="break-words text-sm font-black leading-5 text-slate-900 sm:text-base">{ar ? roster.data.course.name_ar : roster.data.course.name_en || roster.data.course.name_ar} — {group.group} ({group.subgroup})</h2><p className="mt-1 text-xs text-teal-800">{roster.data.students.length} {tr('طالب', 'students')} · {tr('علامة OSCE من', 'OSCE mark out of')} <b>{Number(roster.data.max_score)}</b></p></header>
         {roster.data.entry_mode === 'committee' && <p className="mx-3 mt-3 rounded-xl bg-amber-50 px-3 py-2 text-xs font-bold leading-5 text-amber-900 sm:mx-4">{tr('بعد اتفاق المشرفين على العلامة النهائية، يُدخلها مشرف واحد مرة واحدة. يُحفظ اسمه والمشرفون المكلفون بسجل التدقيق.', 'After supervisors agree on the final mark, one supervisor records it. The recorder and assigned panel are saved in the audit trail.')}</p>}

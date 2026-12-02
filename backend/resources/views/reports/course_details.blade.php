@@ -37,17 +37,10 @@
         .empty { text-align: center; color: #64748b; padding: 12px; border: 1px solid #cbd5e1; }
         .summary { margin-top: 14px; background: #f0fdfa; border: 1px solid #99f6e4; padding: 8px 10px; color: #134e4a; }
     </style>
+@include('reports.partials.branding-style')
 </head>
 <body>
-    <div class="header">
-        @if($logoData)<img class="logo" src="data:image/png;base64,{{ $logoData }}" alt="شعار جامعة الخليل">@endif
-        <div class="identity">
-            <h1>{{ \App\Support\ArabicPdfText::visual('جامعة الخليل') }}</h1>
-            <h2>{{ \App\Support\ArabicPdfText::visual('كلية الطب والعلوم الصحية - الدائرة السريرية') }}</h2>
-            <p>{{ \App\Support\ArabicPdfText::visual('نظام إدارة الدائرة السريرية') }}</p>
-        </div>
-    </div>
-
+@include('reports.partials.letterhead')
     <div class="footer">
         <span class="footer-right">{{ \App\Support\ArabicPdfText::visual('صفحة') }} <span class="page"></span></span>
         <span class="footer-left">{{ now()->format('Y-m-d H:i') }}</span>

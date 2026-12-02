@@ -24,6 +24,7 @@ class CsvExportController extends Controller
             // Add UTF-8 BOM for Arabic support
             fwrite($out, "\xEF\xBB\xBF");
             
+            \App\Support\ReportBranding::csvHeader($out);
             fputcsv($out, $headers);
             $dataCallback($out);
             

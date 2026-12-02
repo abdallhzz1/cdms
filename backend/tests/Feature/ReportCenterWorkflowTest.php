@@ -275,8 +275,9 @@ class ReportCenterWorkflowTest extends TestCase
         $temp = tmpfile(); fwrite($temp, $xlsx->streamedContent());
         $book = \PhpOffice\PhpSpreadsheet\IOFactory::load(stream_get_meta_data($temp)['uri']);
         $sheet = $book->getActiveSheet();
-        $this->assertSame('Q1 + Q2', $sheet->getCell('D6')->getValue());
-        $this->assertSame('Q1 + Q2', $sheet->getCell('O6')->getValue());
+        $this->assertSame('Q1 + Q2', $sheet->getCell('D12')->getValue());
+        $this->assertSame('Q1 + Q2', $sheet->getCell('O12')->getValue());
+        $this->assertCount(1, $sheet->getDrawingCollection());
         $this->assertSame('O', $sheet->getHighestColumn());
         $this->assertSame(1, $sheet->getPageSetup()->getFitToWidth());
         $book->disconnectWorksheets(); fclose($temp);

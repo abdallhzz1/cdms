@@ -27,6 +27,11 @@ class AppServiceProvider extends ServiceProvider
      */
     public function boot(): void
     {
+        \Maatwebsite\Excel\Writer::listen(\Maatwebsite\Excel\Events\BeforeWriting::class, function ($event): void {
+            foreach ($event->writer->getDelegate()->getAllSheets() as $sheet) {
+                \App\Support\ReportBranding::spreadsheet($sheet);
+            }
+        });
         Course::observe(BusinessRecordAuditObserver::class);
         // The single Gate every permission check ultimately goes through —
         // EnsurePermission middleware and any future controller/policy code

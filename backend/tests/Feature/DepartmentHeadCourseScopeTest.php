@@ -171,7 +171,8 @@ class DepartmentHeadCourseScopeTest extends TestCase
         foreach (['attendance', 'grades', 'assessments'] as $module) {
             $csv = $this->get('/api/v1/export/'.$module)->assertOk()->streamedContent();
             $lines = preg_split('/\r?\n/', trim($csv));
-            $this->assertCount(2, $lines, $module.' header and exactly one owned record');
+            $this->assertStringContainsString('Clinical Science Department', $lines[1]);
+            $this->assertCount(2, array_slice($lines, 3), $module.' data header and exactly one owned record after the letterhead');
         }
     }
 

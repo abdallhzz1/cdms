@@ -106,6 +106,7 @@ class ReportCenterController extends Controller
         return response()->streamDownload(function () use ($students): void {
             $output = fopen('php://output', 'w');
             fwrite($output, "\xEF\xBB\xBF");
+            \App\Support\ReportBranding::csvHeader($output);
             fputcsv($output, ['الرقم الجامعي', 'اسم الطالب بالعربية', 'اسم الطالب بالإنجليزية', 'السنة السريرية', 'سنة الدفعة', 'الجنس']);
             foreach ($students as $student) {
                 fputcsv($output, [

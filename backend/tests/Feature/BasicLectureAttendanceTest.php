@@ -537,18 +537,22 @@ class BasicLectureAttendanceTest extends TestCase
         for ($i = 0; $i < 7; $i++) $this->transition($this->start('single'), 'finalize');
         $this->getJson('/api/v1/basic-attendance/sections/'.$this->section.'/report')->assertJsonCount(7, 'data.sessions')->assertJsonPath('data.pagination.total', 8);
         $this->getJson('/api/v1/basic-attendance/sections/'.$this->section.'/report?offset=7')->assertJsonCount(1, 'data.sessions');
-        $download = $this->get('/api/v1/basic-attendance/sections/'.$this->section.'/export')->assertOk();
+        $download = $this->get('/api/v1/basic-attendance/sections/'.$this->section.'/export?detail=1')->assertOk();
         $this->assertStringContainsString('.xlsx', $download->headers->get('Content-Disposition'));
         $book = IOFactory::load($download->baseResponse->getFile()->getPathname());
         $sheet = $book->getActiveSheet();
-        $this->assertSame(__('basic_attendance.report_title'), $sheet->getCell('A1')->getValue());
-        $this->assertSame(__('basic_attendance.message15'), $sheet->getCell('A7')->getValue());
-        $this->assertSame('Student 100', $sheet->getCell('B8')->getValue());
-        $this->assertSame('2600100', $sheet->getCell('A8')->getValue());
-        $this->assertSame('s', $sheet->getCell('A8')->getDataType());
-        $this->assertSame(__('basic_attendance.status_absent'), $sheet->getCell('F8')->getValue());
-        $this->assertSame('C8', $sheet->getFreezePane());
-        $this->assertIsNumeric($sheet->getCell('D8')->getValue());
+        $this->assertCount(1, $sheet->getDrawingCollection());
+        $this->assertSame(__('basic_attendance.report_title'), $sheet->getCell('A7')->getValue());
+        $this->assertSame(__('basic_attendance.message15'), $sheet->getCell('A13')->getValue());
+        $this->assertSame('طالب اختبار 1', $sheet->getCell('B14')->getValue());
+        $this->assertSame('2600001', $sheet->getCell('A14')->getValue());
+        $this->assertSame('Student 100', $sheet->getCell('B38')->getValue());
+        $this->assertSame('2600100', $sheet->getCell('A38')->getValue());
+        $this->assertSame(13 + 353 * 8, $sheet->getHighestRow());
+        $this->assertSame('s', $sheet->getCell('A14')->getDataType());
+        $this->assertSame(__('basic_attendance.status_absent'), $sheet->getCell('F14')->getValue());
+        $this->assertSame('C14', $sheet->getFreezePane());
+        $this->assertIsNumeric($sheet->getCell('D14')->getValue());
         $book->disconnectWorksheets();
     }
 
@@ -588,11 +592,12 @@ class BasicLectureAttendanceTest extends TestCase
         $download = $this->get($path.'/export')->assertOk();
         $book = IOFactory::load($download->baseResponse->getFile()->getPathname());
         $sheet = $book->getActiveSheet();
-        $this->assertSame(__('basic_attendance.report_semester_title'), $sheet->getCell('A1')->getValue());
-        $this->assertSame('2600001', $sheet->getCell('A8')->getValue());
-        $this->assertSame('s', $sheet->getCell('A8')->getDataType());
-        $this->assertSame(3, $sheet->getCell('F8')->getValue());
-        $this->assertSame('C8', $sheet->getFreezePane());
+        $this->assertCount(1, $sheet->getDrawingCollection());
+        $this->assertSame(__('basic_attendance.report_semester_title'), $sheet->getCell('A7')->getValue());
+        $this->assertSame('2600001', $sheet->getCell('A14')->getValue());
+        $this->assertSame('s', $sheet->getCell('A14')->getDataType());
+        $this->assertSame(3, $sheet->getCell('F14')->getValue());
+        $this->assertSame('C14', $sheet->getFreezePane());
         $book->disconnectWorksheets();
     }
 

@@ -544,6 +544,8 @@ Route::prefix('v1')->name('api.v1.')->group(function () {
         Route::post('quality-kpis/{kpi}/measurements', [QualityImprovementController::class, 'storeMeasurement'])->middleware('permission:kpi.manage');
         Route::post('quality-kpi-measurements/{measurement}/review', [QualityImprovementController::class, 'reviewMeasurement'])->middleware('permission:kpi.manage');
         Route::get('meetings', [MeetingController::class, 'index'])->middleware('permission:meetings.manage');
+        Route::post('meetings/minutes', [MeetingController::class, 'storeMinutes'])->middleware('permission:meetings.manage');
+        Route::get('meetings/{meeting}/export', [MeetingController::class, 'export'])->middleware(['permission:meetings.manage', 'throttle:export']);
         Route::post('meetings', [MeetingController::class, 'store'])->middleware('permission:meetings.manage');
         Route::get('meetings/{meeting}', [MeetingController::class, 'show'])->middleware('permission:meetings.manage');
         Route::put('meetings/{meeting}', [MeetingController::class, 'update'])->middleware('permission:meetings.manage');

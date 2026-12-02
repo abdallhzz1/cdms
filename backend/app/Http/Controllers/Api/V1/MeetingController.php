@@ -20,6 +20,35 @@ use App\Models\User;
 
 class MeetingController extends Controller
 {
+    public function storeMinutes(Request $request): JsonResponse
+    {
+        $rules = $this->rules();
+        unset($rules['status']);
+        $rules['discussion_summary'] = ['required_without:decisions_summary', 'nullable', 'string', 'max:10000'];
+        $rules['decisions_summary'] = ['required_without:discussion_summary', 'nullable', 'string', 'max:10000'];
+        $data = $request->validate($rules);
+        $meeting = DB::transaction(function () use ($request, $data) {
+            $meeting = new Meeting($data);
+            $meeting->minutes_number = $data['minutes_number'] ?? $this->nextMinutesNumber();
+            $meeting->created_by = $request->user()->id;
+            $meeting->is_standalone = true;
+            $meeting->status = 'held';
+            $meeting->save();
+            $this->recordStatus($meeting, 'new', 'held', $request->user()->id, 'Standalone minutes recorded without scheduling');
+            \App\Models\AuditLog::create(['user_id' => $request->user()->id, 'action' => 'meeting.minutes.recorded', 'entity_type' => Meeting::class, 'entity_id' => $meeting->id, 'changes' => ['is_standalone' => true]]);
+            return $meeting;
+        });
+        return ApiResponse::success($meeting, null, [], 201);
+    }
+
+    public function export(Request $request, Meeting $meeting)
+    {
+        $data = $request->validate(['locale' => ['nullable', Rule::in(['ar', 'en'])]]);
+        return \Barryvdh\DomPDF\Facade\Pdf::loadView('reports.meeting_minutes', [
+            'meeting' => $meeting->load('actionItems.assignee.person'),
+            'locale' => $data['locale'] ?? app()->getLocale(),
+        ])->setPaper('a4')->download('minutes-'.preg_replace('/[^A-Za-z0-9_-]/', '-', $meeting->minutes_number).'.pdf');
+    }
     public function index(Request $request): JsonResponse
     {
         $query = Meeting::query()->with(['creator.person', 'approver.person'])
@@ -59,7 +88,9 @@ class MeetingController extends Controller
         if ($meeting->status === 'approved') {
             throw ValidationException::withMessages(['status' => ['Approved minutes must be reopened before editing.']]);
         }
-        $meeting->update($request->validate($this->rules($meeting, true)));
+        $rules = $this->rules($meeting, true);
+        unset($rules['status']);
+        $meeting->update($request->validate($rules));
         return ApiResponse::success($meeting->fresh(), 'Meeting updated.');
     }
 
@@ -73,6 +104,9 @@ class MeetingController extends Controller
             'draft' => ['scheduled', 'cancelled'], 'scheduled' => ['held', 'cancelled', 'draft'],
             'held' => ['minutes_draft', 'scheduled'], 'minutes_draft' => ['held'], 'cancelled' => ['draft'],
         ];
+        if ($meeting->is_standalone && in_array($data['status'], ['scheduled', 'draft'], true)) {
+            throw ValidationException::withMessages(['status' => [__('meetings.standalone_schedule')]]);
+        }
         if (! in_array($data['status'], $allowed[$meeting->status] ?? [], true)) {
             throw ValidationException::withMessages(['status' => ['Invalid meeting status transition.']]);
         }
