@@ -6,6 +6,8 @@ import { AttendanceMasterPage, organizeAttendanceGroups } from './AttendanceMast
 
 const envelope = (data: unknown) => new Response(JSON.stringify({ success: true, data, message: null, meta: {} }), { status: 200, headers: { 'Content-Type': 'application/json' } });
 afterEach(() => { vi.restoreAllMocks(); document.cookie = 'XSRF-TOKEN=; Max-Age=0; path=/'; });
+const periods = [{key:'period:1',id:1,name_en:'Clinical period 1',name_ar:'الفترة السريرية 1',start_date:'2026-09-01',end_date:'2026-11-23',weeks_count:12,rotation_ids:[3,4]}];
+const project = (data:any) => ({...data,period:periods[0],subgroups:data.subgroups.map((s:any)=>({...s,weeks:s.rotations.flatMap((r:any)=>r.weeks.map((w:any)=>({...w,courses:[r.course]})))}))});
 const catalog = [{ assignment_id: 9, student_group_id: 8, student_subgroup_id: 12, rotation_id: 3, group_name: 'N', subgroup_name: 'N1', academic_year: { id: 1, code: '2026-2027' }, course: { id: 2, name_en: 'Surgery' }, student_count: 1 }];
 const student = { id: 4, university_number: '22310001', full_name_ar: 'طالب سريري', full_name_en: 'Clinical Student', photo_url: '/storage/students/4.jpg' };
 const week = (number: number, status: string | null) => ({ number, start_date: `2026-09-${String(number).padStart(2, '0')}`, end_date: `2026-09-${String(number + 6).padStart(2, '0')}`, students: [{ student_id: 4, assigned: true, days: [{ date: `2026-09-${String(number).padStart(2, '0')}`, scheduled: true, status, note: number === 1 ? 'Reported illness' : null, recorded_by: 'Dr Ahmad', supervisor: { full_name_en: 'Dr Ahmad' }, training_site: { name_en: 'Ahli Hospital' }, recording_source: status ? 'manual' : null }] }] });
@@ -30,7 +32,8 @@ describe('AttendanceMasterPage', () => {
       const url = String(input);
       if (url.includes('/auth/me')) return envelope({ id: 1, roles: ['RTA'], permissions: [{ code: 'attendance.review', scope: 'global' }, { code: 'attendance.notify', scope: 'global' }] });
       if (url.includes('/attendance-records/groups')) return envelope(catalog);
-      if (url.includes('/attendance-records/review-group')) return envelope(review);
+      if (url.includes('/attendance-records/periods')) return envelope(periods);
+      if (url.includes('/attendance-records/period-register')) return envelope(project(review));
       if (url.includes('/attendance-warnings/send') && init?.method === 'POST') { sent = JSON.parse(String(init.body)); return envelope({ recipient_email: 'student@hebron.edu' }); }
       if (url.includes('/attendance-warnings')) return envelope([{ student: { ...student, email: 'student@hebron.edu' }, rotation_id: 3, course: { name_en: 'Surgery' }, absent_days: 3, total_required_days: 10, absence_percentage: 30, current_threshold: 20, last_sent: { '10': null, '20': null } }]);
       throw new Error(`Unmocked ${url}`);
@@ -55,7 +58,7 @@ describe('AttendanceMasterPage', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Other Student · Week 1' }));
     expect(within(screen.getByRole('dialog')).getByText(/No supervisor is assigned/)).toBeVisible();
     await userEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: /Close|إغلاق/ }));
-    await userEvent.click(screen.getByRole('tab', { name: 'Absence alerts (1)' }));
+    await userEvent.click(screen.getByRole('tab', { name: 'Absence alerts' }));
     expect(await screen.findByText('Formal warning')).toBeVisible();
     await userEvent.click(screen.getByRole('button', { name: 'Send' }));
     expect(await screen.findByText('Warning sent to student@hebron.edu.')).toBeVisible();
@@ -86,7 +89,8 @@ describe('AttendanceMasterPage', () => {
         return new Response(JSON.stringify({ success: true, data: notes, meta: { total: notes.length, current_page: 1, last_page: 1 } }), { headers: { 'Content-Type': 'application/json' } });
       }
       if (url.includes('/attendance-records/groups')) return envelope(catalog);
-      if (url.includes('/attendance-records/review-group')) return envelope(data);
+      if (url.includes('/attendance-records/periods')) return envelope(periods);
+      if (url.includes('/attendance-records/period-register')) return envelope(project(data));
       if (url.includes('/attendance-warnings')) return envelope([]);
       throw new Error(url);
     });
@@ -118,7 +122,8 @@ describe('AttendanceMasterPage', () => {
       if (url.includes('/auth/me')) return envelope({ id: 1, roles: ['RTA'], permissions: [{ code: 'attendance.review', scope: 'global' }] });
       if (url.includes('/absence-notes')) return new Response(JSON.stringify({ success: true, data: [{ id: 1, body: 'Saved follow-up', author: 'RTA author', created_at: '2026-11-29T10:00:00Z' }], meta: { total: 1 } }), { headers: { 'Content-Type': 'application/json' } });
       if (url.includes('/attendance-records/groups')) return envelope(catalog);
-      if (url.includes('/attendance-records/review-group')) return envelope(data);
+      if (url.includes('/attendance-records/periods')) return envelope(periods);
+      if (url.includes('/attendance-records/period-register')) return envelope(project(data));
       if (url.includes('/attendance-warnings')) return envelope([]);
       throw new Error(url);
     });

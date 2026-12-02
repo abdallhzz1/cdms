@@ -5,12 +5,13 @@ namespace App\Http\Controllers\Api\V1;
 use App\Http\Controllers\Controller;
 use App\Http\Responses\ApiResponse;
 use App\Models\AttendanceRecord;
-use App\Models\ClinicalUniversityAttendanceRecord;
 use App\Models\AttendanceWarningNotification;
 use App\Models\AuditLog;
+use App\Models\ClinicalUniversityAttendanceRecord;
 use App\Models\Student;
 use App\Models\StudentClinicalAssignment;
-use Carbon\Carbon;
+use App\Services\DepartmentHeadCourseScope;
+use App\Services\Distribution\ClinicalScheduleDateCalculator;
 use App\Traits\ScopesByDepartmentAndLevel;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -19,7 +20,6 @@ use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Validation\Rule;
 use Throwable;
-use App\Services\Distribution\ClinicalScheduleDateCalculator;
 
 class AttendanceWarningController extends Controller
 {
@@ -150,7 +150,7 @@ class AttendanceWarningController extends Controller
     /** @return Collection<int, array<string, mixed>> */
     private function summaries(Request $request): Collection
     {
-        $query = app(\App\Services\DepartmentHeadCourseScope::class)->throughRotation(AttendanceRecord::query(), 'session.rotationBlock.rotation')
+        $query = app(DepartmentHeadCourseScope::class)->throughRotation(AttendanceRecord::query(), 'session.rotationBlock.rotation')
             ->with([
                 'student:id,university_number,full_name_ar,full_name_en,university_email,academic_level',
                 'session:id,rotation_block_id,session_date',
@@ -221,8 +221,12 @@ class AttendanceWarningController extends Controller
                 'rotationBlock.rotation.clinicalPeriod:id,academic_year_id,code,name_ar,name_en,sequence',
                 'distributionVersion.breaks',
             ]);
-        if ($departmentId) $assignmentQuery->whereHas('rotationBlock', fn ($block) => $block->where('department_id', $departmentId));
-        if ($this->isSupervisorOnly($roles)) $assignmentQuery->where('supervisor_id', $user?->person?->id ?: 0);
+        if ($departmentId) {
+            $assignmentQuery->whereHas('rotationBlock', fn ($block) => $block->where('department_id', $departmentId));
+        }
+        if ($this->isSupervisorOnly($roles)) {
+            $assignmentQuery->where('supervisor_id', $user?->person?->id ?: 0);
+        }
         $assignmentQuery
             ->when($request->filled('student_id'), fn ($q) => $q->where('student_id', $request->integer('student_id')))
             ->when($request->filled('course_id'), fn ($q) => $q->whereHas('rotationBlock.rotation', fn ($rotation) => $rotation->where('course_id', $request->integer('course_id'))))
@@ -237,27 +241,38 @@ class AttendanceWarningController extends Controller
         $allowedPairs = $keys->map(fn (array $pair) => implode('|', $pair))->unique()->flip();
         $campusRecords = ClinicalUniversityAttendanceRecord::query()
             ->whereIn('student_id', $keys->pluck(0)->unique())->whereNotNull('status')
+            ->whereHas('session', fn ($session) => $session->whereNotNull('approved_at'))
             ->whereHas('session.lecture')
             ->with(['session.lecture:id,student_group_id', 'session.lecture.group:id,academic_year_id'])
             ->get()->map(function (ClinicalUniversityAttendanceRecord $record) use ($mappingAssignments, $allowedPairs) {
                 $lecture = $record->session?->lecture;
                 $date = $record->session?->session_date?->toDateString();
-                if (!$lecture || !$date) return null;
+                if (! $lecture || ! $date) {
+                    return null;
+                }
                 $matching = ($mappingAssignments->get($record->student_id) ?? collect())->filter(function (StudentClinicalAssignment $assignment) use ($lecture, $date) {
                     $block = $assignment->rotationBlock;
                     $rotation = $block?->rotation;
-                    if (!$rotation?->start_date || !$block?->from_week || !$block?->to_week
+                    if (! $rotation?->start_date || ! $block?->from_week || ! $block?->to_week
                         || (int) $assignment->studentSubgroup?->student_group_id !== (int) $lecture->student_group_id
-                        || (int) $rotation->academic_year_id !== (int) $lecture->group?->academic_year_id) return false;
+                        || (int) $rotation->academic_year_id !== (int) $lecture->group?->academic_year_id) {
+                        return false;
+                    }
                     $breaks = $assignment->distributionVersion?->breaks ?? [];
-                    if ($this->dateCalculator->isBreakDate($date, $breaks)) return false;
+                    if ($this->dateCalculator->isBreakDate($date, $breaks)) {
+                        return false;
+                    }
                     $start = $this->dateCalculator->calculateBlockStartDate($rotation->start_date, (int) $block->from_week, $breaks);
                     $end = $this->dateCalculator->calculateBlockEndDate($rotation->start_date, (int) $block->to_week, $breaks);
+
                     return $date >= $start && $date <= $end;
                 })->map(fn (StudentClinicalAssignment $assignment) => $assignment->rotationBlock->rotation_id)->unique()->values();
                 // Never attribute a lecture to the wrong course when an assignment is ambiguous.
-                if ($matching->count() !== 1) return null;
+                if ($matching->count() !== 1) {
+                    return null;
+                }
                 $key = $record->student_id.'|'.$matching->first();
+
                 return $allowedPairs->has($key) ? ['key' => $key, 'record' => $record] : null;
             })->filter()->groupBy('key')->map(fn (Collection $items) => $items->pluck('record'));
 
@@ -271,10 +286,11 @@ class AttendanceWarningController extends Controller
             ->map(fn (Collection $items) => $items->first());
 
         $hospitalGroups = $records->groupBy(function (AttendanceRecord $record) {
-                $rotation = $record->session->rotationBlock->rotation;
+            $rotation = $record->session->rotationBlock->rotation;
 
-                return $record->student_id.'|'.$rotation->id;
-            });
+            return $record->student_id.'|'.$rotation->id;
+        });
+
         return $hospitalGroups->keys()->merge($campusRecords->keys())->unique()
             ->map(function (string $key) use ($history, $campusRecords, $hospitalGroups, $assignmentByPair) {
                 $group = $hospitalGroups->get($key) ?? collect();
@@ -283,7 +299,9 @@ class AttendanceWarningController extends Controller
                 $assignment = $assignmentByPair->get($key);
                 $student = $first?->student ?? $assignment?->student;
                 $rotation = $first?->session?->rotationBlock?->rotation ?? $assignment?->rotationBlock?->rotation;
-                if (! $student || ! $rotation?->course) return null;
+                if (! $student || ! $rotation?->course) {
+                    return null;
+                }
                 $course = $rotation->course;
                 $campus = $campusRecords->get($key) ?? collect();
                 $requiredDays = max(0, (int) $course->credit_hours * 5);

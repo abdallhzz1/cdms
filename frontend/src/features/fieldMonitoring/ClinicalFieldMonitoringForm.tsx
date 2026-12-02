@@ -1,3 +1,4 @@
+import { useI18n } from '@/i18n/I18nContext';
 import { useQuery } from '@tanstack/react-query';
 import { AlertTriangle, Loader2, Plus, Trash2 } from 'lucide-react';
 import { useEffect, type ReactNode } from 'react';
@@ -31,6 +32,8 @@ export function ClinicalFieldMonitoringForm({ draft, options, locale, disabled =
       delete payload.context?.schedule_groups;
       delete payload.context?.schedule_context_signature;
       if (draft.type === 'assistant_follow_up') {
+        payload.attendance_enabled = false;
+        payload.attendance = [];
         courseId = '';
         for (const field of ['clinical_specialty', 'rotation_name', 'clinical_supervisor', 'student_group', 'scheduled_students']) delete payload.context?.[field];
         payload.context.students_present = 0;
@@ -48,6 +51,7 @@ export function ClinicalFieldMonitoringForm({ draft, options, locale, disabled =
     let cursor: any = payload;
     parts.slice(0, -1).forEach(part => { if (!cursor[part]) cursor[part] = {}; cursor = cursor[part]; });
     cursor[parts.at(-1)!] = value;
+    if (path === 'attendance') { payload.context.students_present = value.filter((row:any)=>row.status==='present').length; payload.context.students_absent = value.filter((row:any)=>row.status==='absent').length; }
     onChange({ ...draft, payload });
   };
   const urgent = Boolean(draft.payload.urgent?.direct_risk)
@@ -145,6 +149,8 @@ export function ClinicalFieldMonitoringForm({ draft, options, locale, disabled =
       supervisors: group.supervisors.map(person => ar ? (person.name_ar || person.name_en || '') : (person.name_en || person.name_ar || '')).filter(Boolean),
       student_count: group.student_count,
       students: (group.students || []).map(student => ({
+        id: student.id,
+        university_number: student.university_number,
         // The daily schedule API already returns localized name_ar/name_en keys.
         name_ar: student.name_ar || student.full_name_ar || '',
         name_en: student.name_en || student.full_name_en || student.name_ar || student.full_name_ar || '',
@@ -159,10 +165,14 @@ export function ClinicalFieldMonitoringForm({ draft, options, locale, disabled =
       clinical_supervisor: supervisors.join('، '),
       student_group: selected.map(group => `${group.group.name} · ${group.subgroup.name}`).join('، '),
       scheduled_students: selected.reduce((total, group) => total + group.student_count, 0),
-      students_present: selected.reduce((total, group) => total + group.student_count, 0),
+      students_present: 0,
       students_absent: 0,
-      attendance_source: 'schedule',
+      attendance_source: payload.attendance_enabled ? 'field_visit' : 'not_recorded',
     };
+    const roster = new Set(selected.flatMap(group => (group.students || []).map(student => `${group.key}|${student.id}`)));
+    payload.attendance = (payload.attendance || []).filter((row: any) => roster.has(`${row.group_key}|${row.student_id}`));
+    payload.context.students_present = payload.attendance.filter((row: any) => row.status === 'present').length;
+    payload.context.students_absent = payload.attendance.filter((row: any) => row.status === 'absent').length;
     delete payload.context.schedule_group_key;
     onChange({
       ...draft,
@@ -205,6 +215,7 @@ function AssistantForm({ draft, disabled, tr, setPayload, groups, loading, conte
       {!disabled && !loading && !contextError && draft.training_site_id && draft.activity_date && groups.length === 0 && <InlineNotice label={tr('لا توجد مجموعات مجدولة في هذا المركز بهذا التاريخ.', 'No groups are scheduled at this site on this date.')} />}
       {!disabled && groups.length > 0 && <div><div className="mb-2 flex items-center justify-between text-[11px] font-bold text-slate-500"><span>{tr('المجموعات المتاحة', 'Available groups')}</span><span>{selectedKeys.length} {tr('محدد', 'selected')}</span></div><div className="flex snap-x gap-2 overflow-x-auto pb-3" role="group" aria-label={tr('اختيار المجموعات', 'Select groups')}>{groups.map(group => { const selected = selectedKeys.includes(group.key); const shortName = group.subgroup.name.match(/[A-Za-z]+\d+/g)?.at(-1) || group.subgroup.name; return <button key={group.key} type="button" aria-pressed={selected} aria-label={`${group.subgroup.name} — ${group.course?.code || ''}`} title={`${group.group.name} · ${group.subgroup.name}`} onClick={() => onToggleGroup(group.key)} className={`flex h-14 w-14 flex-none snap-start items-center justify-center rounded-full border-2 text-xs font-black transition ${selected ? 'border-teal-700 bg-teal-700 text-white shadow-sm' : 'border-slate-200 bg-white text-slate-700 hover:border-teal-300 hover:bg-teal-50'}`}>{shortName}</button>; })}</div></div>}
       {draft.payload.context?.student_group && <ScheduleSummary draft={draft} tr={tr} />}
+      {draft.payload.context?.schedule_groups?.length > 0 && <VisitAttendance draft={draft} disabled={disabled} tr={tr} setPayload={setPayload} />}
     </Section>
     <Section title={tr('قائمة المتابعة', 'Field monitoring checklist')} description={tr('تظهر الملاحظة وتصبح مطلوبة عند اختيار جزئيًا أو لا.', 'A comment is required when Partly or No is selected.')}>
       <ResponseList items={ASSISTANT_ITEMS} root="responses" ratings={[['yes','نعم','Yes'],['partial','جزئيًا','Partly'],['no','لا','No']]} draft={draft} disabled={disabled} tr={tr} setPayload={setPayload} />
@@ -213,6 +224,34 @@ function AssistantForm({ draft, disabled, tr, setPayload, groups, loading, conte
       <div className="grid gap-4"><TextArea label={tr('ملاحظات الزيارة', 'Visit observations')} value={draft.payload.observations || ''} disabled={disabled} onChange={v => setPayload('observations', v)} /><TextArea label={tr('مجالات التحسين', 'Improvement areas')} value={draft.payload.improvements || ''} disabled={disabled} onChange={v => setPayload('improvements', v)} /><TextArea label={tr('الإجراء المقترح', 'Proposed action')} value={draft.payload.proposed_action || ''} disabled={disabled} onChange={v => setPayload('proposed_action', v)} /></div>
     </Section>
   </>;
+}
+
+function VisitAttendance({ draft, disabled, tr, setPayload }: SharedProps) {
+  const { t, locale } = useI18n();
+  const enabled = Boolean(draft.payload.attendance_enabled);
+  const rows: Array<{group_key:string;student_id:number;status:'present'|'absent'|null}> = draft.payload.attendance || [];
+  const groups: any[] = draft.payload.context?.schedule_groups || [];
+  const mark = (key: string, ids: number[], status: 'present'|'absent') => {
+    const next = rows.filter(row => row.group_key !== key || !ids.includes(row.student_id));
+    setPayload('attendance', [...next, ...ids.map(id => ({group_key:key,student_id:id,status}))]);
+  };
+  return <div className="mt-4 border-t border-slate-200 pt-4">
+    <label className="flex min-h-11 items-center gap-3 text-sm font-bold text-slate-800"><input type="checkbox" disabled={disabled} checked={enabled} onChange={e => setPayload('attendance_enabled', e.target.checked)} className="h-5 w-5 accent-teal-700"/>{t('attendanceRegister.recordVisit')}</label>
+    {enabled && <><p className="mb-3 text-xs leading-6 text-slate-500">{t('attendanceRegister.visitHint')}</p>
+      {groups.map(group => {
+        const students: any[] = group.students || [];
+        const recorded = rows.filter(row => row.group_key === group.key && row.status).length;
+        return <details key={group.key} className="my-2 rounded-xl border border-slate-200 p-3" open={groups.length === 1 || undefined}>
+          <summary className="cursor-pointer text-sm font-bold">{group.subgroup} <span className="ms-2 text-xs font-normal text-slate-500">{recorded}/{students.length} {t('attendanceRegister.recorded')}</span></summary>
+          {!disabled && <button type="button" className="my-2 min-h-11 rounded-lg border border-teal-200 px-3 text-xs font-bold text-teal-800" onClick={() => mark(group.key, students.map(s => s.id), 'present')}>{t('attendanceRegister.markAll')}</button>}
+          <div className="divide-y divide-slate-100">{students.map(student => {
+            const value = rows.find(row => row.group_key === group.key && row.student_id === student.id)?.status;
+            return <div key={student.id} className="flex flex-wrap items-center justify-between gap-2 py-3"><div className="min-w-0 text-xs"><b>{locale === 'en' ? student.name_en || student.name_ar : student.name_ar || student.name_en}</b><small className="mt-1 block text-slate-500" dir="ltr">{student.university_number}</small></div><div role="group" aria-label={`${t('attendanceRegister.attendanceOf')} ${student.name_ar || student.name_en}`} className="flex gap-1">{(['present','absent'] as const).map(status => <button key={status} type="button" disabled={disabled} aria-pressed={value === status} onClick={() => mark(group.key, [student.id], status)} className={`min-h-11 min-w-16 rounded-lg border px-3 text-xs font-bold ${value === status ? status === 'present' ? 'border-teal-700 bg-teal-700 text-white' : 'border-rose-700 bg-rose-700 text-white' : 'border-slate-200 bg-white text-slate-600'}`}>{status === 'present' ? tr('حاضر','Present') : tr('غائب','Absent')}</button>)}</div></div>;
+          })}</div>
+        </details>;
+      })}
+    </>}
+  </div>;
 }
 
 function DepartmentForm({ draft, disabled, tr, setPayload }: SharedProps) {
@@ -283,7 +322,7 @@ function ScheduleSummary({ draft, tr }: { draft: FieldFormDraft; tr: (a:string,e
     const students: any[] = group.students || [];
     return <div key={group.key} className="rounded-lg border border-teal-100 bg-teal-50/40 p-3">
       <div className="grid gap-2 sm:grid-cols-[5rem_1fr_1fr_5rem]"><ReadOnlyValue label={tr('المجموعة', 'Group')} value={group.subgroup} /><ReadOnlyValue label={tr('المساق', 'Course')} value={group.course} /><ReadOnlyValue label={tr('المشرف', 'Supervisor')} value={(group.supervisors || []).join('، ')} /><ReadOnlyValue label={tr('الطلبة', 'Students')} value={group.student_count} /></div>
-      {students.length > 0 && <details className="mt-2 border-t border-teal-100 pt-2">
+      {students.length > 0 && !draft.payload.attendance_enabled && <details className="mt-2 border-t border-teal-100 pt-2">
         <summary className="cursor-pointer text-xs font-bold text-teal-800">{tr('عرض أسماء الطلبة', 'Show student names')} ({students.length})</summary>
         <ol className="mt-2 grid list-decimal gap-x-6 gap-y-1 ps-5 text-xs leading-5 text-slate-700 sm:grid-cols-2">{students.map((student, index) => <li key={`${group.key}-${index}`}>{student.name_ar || student.name_en}</li>)}</ol>
       </details>}

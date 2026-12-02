@@ -1,3 +1,4 @@
+import { enAttendanceRegister } from '../attendanceRegisterMessages';
 import { enAcademicExam } from '../academicCalendarMessages';
 import { enClinicalFeedback } from '../clinicalFeedbackMessages';
 /**
@@ -15,6 +16,7 @@ import { enClinicalFeedback } from '../clinicalFeedbackMessages';
  */
 const en = {
   academicExam: enAcademicExam,
+  attendanceRegister: enAttendanceRegister,
   clinicalFeedback: enClinicalFeedback,
   supervisorMiniGroup: {
     title: 'Mini OSCE', outOf: 'out of', submit: 'Submit group Mini OSCE', submitted: 'Group Mini OSCE submitted',
@@ -194,6 +196,7 @@ const en = {
     },
   },
   common: {
+    close: 'Close',
     appName: 'Clinical Department Management System',
     appShortName: 'CDMS',
     organization: 'Hebron University — Faculty of Medicine',

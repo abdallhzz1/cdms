@@ -4,10 +4,10 @@ namespace Tests\Feature;
 
 use App\Models\AcademicYear;
 use App\Models\AttendanceRecord;
+use App\Models\ClinicalSession;
 use App\Models\ClinicalUniversityAttendanceRecord;
 use App\Models\ClinicalUniversityLecture;
 use App\Models\ClinicalUniversitySession;
-use App\Models\ClinicalSession;
 use App\Models\Course;
 use App\Models\Department;
 use App\Models\DistributionVersion;
@@ -135,6 +135,9 @@ class AttendanceWarningWorkflowTest extends TestCase
             ]);
         }
 
+        $this->actingAs($this->rta)->getJson('/api/v1/attendance-warnings?course_id='.$this->rotation->course_id)
+            ->assertOk()->assertJsonCount(0, 'data');
+        ClinicalUniversitySession::whereHas('lecture', fn ($q) => $q->where('student_group_id', $group->id))->update(['approved_at' => now()]);
         $this->actingAs($this->rta)->getJson('/api/v1/attendance-warnings?course_id='.$this->rotation->course_id)
             ->assertOk()->assertJsonCount(1, 'data')
             ->assertJsonPath('data.0.rotation_id', $this->rotation->id)

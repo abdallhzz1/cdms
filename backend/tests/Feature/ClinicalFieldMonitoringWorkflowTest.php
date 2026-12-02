@@ -2,10 +2,15 @@
 
 namespace Tests\Feature;
 
+use App\Models\AcademicYear;
 use App\Models\ClinicalFieldForm;
 use App\Models\Course;
 use App\Models\Department;
 use App\Models\Role;
+use App\Models\Rotation;
+use App\Models\Student;
+use App\Models\StudentGroup;
+use App\Models\StudentSubgroup;
 use App\Models\TrainingSite;
 use App\Models\User;
 use App\Services\Distribution\ClinicalScheduleQueryService;
@@ -220,6 +225,63 @@ class ClinicalFieldMonitoringWorkflowTest extends TestCase
 
         $this->assertTrue(Schema::hasIndex('clinical_field_form_events', 'cfm_events_form_created_idx'));
         $this->assertDatabaseHas('permissions', ['code' => 'clinical_field_monitoring.view']);
+    }
+
+    public function test_visit_attendance_is_verified_then_published_atomically_without_changing_hospital_records(): void
+    {
+        $year = AcademicYear::factory()->create();
+        $course = Course::factory()->create();
+        $rotation = Rotation::factory()->create(['academic_year_id' => $year->id]);
+        $group = StudentGroup::factory()->create(['academic_year_id' => $year->id]);
+        $subgroup = StudentSubgroup::factory()->create(['student_group_id' => $group->id]);
+        $students = Student::factory()->count(2)->create();
+        $key = $rotation->id.':'.$group->id.':'.$subgroup->id;
+        $this->mock(ClinicalScheduleQueryService::class, function ($mock) use ($course, $rotation, $group, $subgroup, $students) {
+            $mock->shouldReceive('getDailyGroups')->andReturn([[
+                'rotation_id' => $rotation->id, 'course' => $course->only('id', 'code', 'name_ar', 'name_en'),
+                'department' => $this->department->only('id', 'name_ar', 'name_en'),
+                'group' => ['id' => $group->id, 'name' => $group->name], 'subgroup' => ['id' => $subgroup->id, 'name' => $subgroup->name],
+                'supervisors' => [['id' => 1, 'full_name_ar' => 'مشرف']], 'students' => $students->map(fn ($s) => $s->only('id', 'university_number', 'full_name_ar', 'full_name_en'))->all(),
+            ]]);
+        });
+        $request = $this->assistantRequest();
+        $request['payload']['context']['schedule_group_keys'] = [$key];
+        $request['payload']['attendance_enabled'] = true;
+        $request['payload']['attendance'] = [['group_key' => $key, 'student_id' => $students[0]->id, 'status' => 'present'], ['group_key' => $key, 'student_id' => $students[1]->id, 'status' => 'absent']];
+        $draft = $this->actingAs($this->assistant)->postJson('/api/v1/clinical-field-monitoring/forms', $request)->assertCreated()->assertJsonPath('data.payload.context.students_present', 1)->assertJsonPath('data.payload.context.students_absent', 1);
+        $id = $draft->json('data.id');
+        $this->assertDatabaseCount('clinical_field_attendance_observations', 0);
+        $this->postJson("/api/v1/clinical-field-monitoring/forms/$id/submit")->assertOk();
+        $this->assertDatabaseCount('clinical_field_attendance_observations', 2);
+        $this->postJson("/api/v1/clinical-field-monitoring/forms/$id/submit")->assertConflict();
+        $this->assertDatabaseCount('clinical_field_attendance_observations', 2);
+        $this->actingAs($this->director)->postJson("/api/v1/clinical-field-monitoring/forms/$id/review", ['action' => 'return', 'note' => 'Please review attendance'])->assertOk();
+        $request['payload']['attendance'][1]['status'] = 'present';
+        $this->actingAs($this->assistant)->putJson("/api/v1/clinical-field-monitoring/forms/$id", $request)->assertOk();
+        $this->assertDatabaseCount('clinical_field_attendance_observations', 2);
+        $this->postJson("/api/v1/clinical-field-monitoring/forms/$id/submit")->assertOk()->assertJsonPath('data.revision', 2);
+        $this->assertDatabaseCount('clinical_field_attendance_observations', 4);
+        $this->assertDatabaseCount('attendance_records', 0);
+        $request['payload']['attendance'][0]['student_id'] = 999999;
+        $this->postJson('/api/v1/clinical-field-monitoring/forms', $request)->assertUnprocessable();
+        $request['payload']['attendance'][0]['student_id'] = $students[0]->id;
+        $request['payload']['attendance'][1]['status'] = null;
+        $partial = $this->postJson('/api/v1/clinical-field-monitoring/forms', $request)->assertCreated()->json('data.id');
+        $this->postJson("/api/v1/clinical-field-monitoring/forms/$partial/submit")->assertUnprocessable();
+        $this->assertDatabaseHas('clinical_field_forms', ['id' => $partial, 'status' => 'draft']);
+        $this->assertDatabaseCount('clinical_field_attendance_observations', 4);
+        $request['payload']['context']['schedule_group_keys'] = [];
+        $this->postJson('/api/v1/clinical-field-monitoring/forms', $request)->assertUnprocessable();
+    }
+
+    public function test_revoking_form_creation_permission_prevents_editing_or_submitting_a_saved_draft(): void
+    {
+        $id = $this->actingAs($this->assistant)->postJson('/api/v1/clinical-field-monitoring/forms', $this->assistantRequest())->assertCreated()->json('data.id');
+        Role::where('code', 'RTA')->firstOrFail()->permissions()->detach(\App\Models\Permission::where('code', 'clinical_field_monitoring.create_assistant')->value('id'));
+        $this->actingAs($this->assistant->fresh())->putJson("/api/v1/clinical-field-monitoring/forms/$id", $this->assistantRequest())->assertForbidden();
+        $this->postJson("/api/v1/clinical-field-monitoring/forms/$id/submit")->assertForbidden();
+        $this->assertDatabaseHas('clinical_field_forms', ['id' => $id, 'status' => 'draft']);
+        $this->assertDatabaseCount('clinical_field_attendance_observations', 0);
     }
 
     private function assistantRequest(): array

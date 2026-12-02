@@ -615,3 +615,15 @@ that instruction fails as written on a Windows + Herd setup.
 **Integrity:** Audit changes, soft-delete entries, protect against stale saves and duplicate period identifiers, preserve semester dates and level overrides, and prevent year-bound edits excluding linked data. Embed bundled Amiri fonts and shape Arabic in both export languages. See `docs/ACADEMIC_EXAM_CALENDAR.md` for source mapping, APIs, verification and deployment.
 
 **Status:** Adopted.
+
+## ADR-042 — Project attendance by clinical period and preserve source observations
+
+**Date:** 2026-12-02.
+
+**Decision:** At the owner's request, use one period-based weekly matrix per subgroup, with each week's courses and actual published dates. Integrate university registers by group/date rather than requiring a unique clinical course, and support explicit student presence/absence entry in assistant field-visit forms.
+
+**Integrity:** Approved university sessions provide official statuses; draft registers remain visibly pending and do not contribute warning absences. Field visits publish independent, attributed observations only on form submission. They never overwrite supervisor registers or count a second absence; conflicts are shown. Source rosters are verified server-side, draft submission is atomic, and revisions preserve prior observations. Existing cumulative course-warning thresholds remain unchanged. Old automatically populated visit counts are not converted into individual attendance.
+
+**Operations:** Add the field-observation migration and deploy built assets. No new dependency or grant of attendance-correction permission. See `docs/PERIOD_ATTENDANCE_REGISTER.md` for APIs, scope, data lineage and verification.
+
+**Status:** Adopted.

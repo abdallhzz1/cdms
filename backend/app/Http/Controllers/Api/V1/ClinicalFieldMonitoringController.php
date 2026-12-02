@@ -12,7 +12,9 @@ use App\Models\StudentClinicalAssignment;
 use App\Models\TrainingSite;
 use App\Models\User;
 use App\Notifications\LocalSystemNotification;
+use App\Services\ClinicalAttendance\FieldVisitAttendance;
 use App\Services\ClinicalFieldFormSchema;
+use App\Services\DepartmentHeadCourseScope;
 use App\Services\Distribution\ClinicalScheduleQueryService;
 use Barryvdh\DomPDF\Facade\Pdf;
 use Illuminate\Database\Eloquent\Builder;
@@ -152,6 +154,7 @@ class ClinicalFieldMonitoringController extends Controller
         if (empty($data['period_from']) || empty($data['period_to'])) {
             throw ValidationException::withMessages(['period_from' => ['Select the reporting period first.']]);
         }
+
         return ApiResponse::success($this->departmentPeriodContext($user, $data['period_from'], $data['period_to']));
     }
 
@@ -214,23 +217,31 @@ class ClinicalFieldMonitoringController extends Controller
 
     public function update(Request $request, ClinicalFieldForm $clinicalFieldForm): JsonResponse
     {
-        $this->ensureEditable($request->user(), $clinicalFieldForm);
-        $data = $this->validatedForm($request, $clinicalFieldForm->type);
-        $payload = ClinicalFieldFormSchema::validate($clinicalFieldForm->type, $data['payload']);
-        $clinicalFieldForm->update([...$this->metadata($data), 'payload' => $payload, 'is_urgent' => ClinicalFieldFormSchema::isUrgent($clinicalFieldForm->type, $payload)]);
-        $this->event($clinicalFieldForm, $request->user(), 'updated', $clinicalFieldForm->status, $clinicalFieldForm->status);
+        DB::transaction(function () use ($request, $clinicalFieldForm) {
+            $clinicalFieldForm = ClinicalFieldForm::whereKey($clinicalFieldForm->id)->lockForUpdate()->firstOrFail();
+            $this->ensureEditable($request->user(), $clinicalFieldForm);
+            $data = $this->validatedForm($request, $clinicalFieldForm->type);
+            $payload = ClinicalFieldFormSchema::validate($clinicalFieldForm->type, $data['payload']);
+            $clinicalFieldForm->update([...$this->metadata($data), 'payload' => $payload, 'is_urgent' => ClinicalFieldFormSchema::isUrgent($clinicalFieldForm->type, $payload)]);
+            $this->event($clinicalFieldForm, $request->user(), 'updated', $clinicalFieldForm->status, $clinicalFieldForm->status);
+        });
 
         return ApiResponse::success($this->present($clinicalFieldForm->fresh()->load($this->relations()), true), 'Draft saved.');
     }
 
     public function submit(Request $request, ClinicalFieldForm $clinicalFieldForm): JsonResponse
     {
-        $this->ensureEditable($request->user(), $clinicalFieldForm);
-        ClinicalFieldFormSchema::validate($clinicalFieldForm->type, $clinicalFieldForm->payload);
-        $from = $clinicalFieldForm->status;
-        $revision = $clinicalFieldForm->submitted_at ? $clinicalFieldForm->revision + 1 : $clinicalFieldForm->revision;
-        $clinicalFieldForm->update(['status' => 'submitted', 'submitted_at' => now(), 'revision' => $revision, 'latest_review_note' => null]);
-        $this->event($clinicalFieldForm, $request->user(), 'submitted', $from, 'submitted');
+        DB::transaction(function () use ($request, $clinicalFieldForm) {
+            $clinicalFieldForm = ClinicalFieldForm::whereKey($clinicalFieldForm->id)->lockForUpdate()->firstOrFail();
+            $this->ensureEditable($request->user(), $clinicalFieldForm);
+            ClinicalFieldFormSchema::validate($clinicalFieldForm->type, $clinicalFieldForm->payload);
+            $from = $clinicalFieldForm->status;
+            $revision = $clinicalFieldForm->submitted_at ? $clinicalFieldForm->revision + 1 : $clinicalFieldForm->revision;
+            $clinicalFieldForm->update(['status' => 'submitted', 'submitted_at' => now(), 'revision' => $revision, 'latest_review_note' => null]);
+            app(FieldVisitAttendance::class)->publish($clinicalFieldForm, $request->user()->id);
+            $this->event($clinicalFieldForm, $request->user(), 'submitted', $from, 'submitted');
+        });
+        $clinicalFieldForm->refresh();
         $this->notifyReviewers($clinicalFieldForm, 'submitted');
 
         return ApiResponse::success($this->present($clinicalFieldForm->fresh()->load($this->relations()), true), 'Form submitted.');
@@ -275,6 +286,7 @@ class ClinicalFieldMonitoringController extends Controller
         $this->ensurePermission($request->user(), 'clinical_field_monitoring.export');
         $locale = $request->query('locale') === 'en' ? 'en' : 'ar';
         $clinicalFieldForm->load([...$this->relations(), 'events.user:id,name']);
+
         return Pdf::loadView('reports.clinical_field_form', ['form' => $clinicalFieldForm, 'locale' => $locale])
             ->setOption('defaultFont', 'Amiri')
             ->setOption('isHtml5ParserEnabled', true)
@@ -369,7 +381,9 @@ class ClinicalFieldMonitoringController extends Controller
     {
         return $groups->map(function (array $group) {
             $source = $group['department'] ?: $group['course'];
-            if (! $source) return null;
+            if (! $source) {
+                return null;
+            }
 
             return [
                 'code' => ($group['department'] ? 'department_' : 'course_').$source['id'],
@@ -387,7 +401,7 @@ class ClinicalFieldMonitoringController extends Controller
             throw ValidationException::withMessages(['department_id' => ['No clinical department is assigned to your account.']]);
         }
 
-        $assignments = app(\App\Services\DepartmentHeadCourseScope::class)
+        $assignments = app(DepartmentHeadCourseScope::class)
             ->assignments(StudentClinicalAssignment::query())
             ->where('student_clinical_assignments.department_id', $departmentId)
             ->whereHas('distributionVersion', fn (Builder $version) => $version
@@ -428,6 +442,10 @@ class ClinicalFieldMonitoringController extends Controller
             // Keep previously saved/manual drafts editable; every draft created by
             // the current UI carries schedule keys and is verified below.
             if ($keys->isEmpty()) {
+                if ($payload['attendance_enabled'] ?? false) {
+                    throw ValidationException::withMessages(['payload.attendance' => [__('attendance_register.invalid_visit_roster')]]);
+                }
+
                 return;
             }
             $groups = $this->dailyContextGroups($data['activity_date'], (int) $data['training_site_id']);
@@ -468,10 +486,11 @@ class ClinicalFieldMonitoringController extends Controller
                     : ($person['name_ar'] ?? $person['name_en'] ?? ''))->filter()->join('، '),
                 'student_group' => $selectedGroups->map(fn (array $group) => $group['group']['name'].' · '.$group['subgroup']['name'])->join('، '),
                 'scheduled_students' => $selectedGroups->sum('student_count'),
-                'students_present' => $selectedGroups->sum('student_count'),
+                'students_present' => 0,
                 'students_absent' => 0,
-                'attendance_source' => 'schedule',
+                'attendance_source' => 'not_recorded',
             ];
+            $payload = app(FieldVisitAttendance::class)->normalize($payload, $selectedGroups, $data['activity_date']);
             unset($payload['context']['schedule_group_key']);
         } elseif ($data['type'] === ClinicalFieldFormSchema::DEPARTMENT_PERIODIC_REPORT) {
             $context = $this->departmentPeriodContext($user, $data['period_from'], $data['period_to']);
@@ -482,6 +501,7 @@ class ClinicalFieldMonitoringController extends Controller
                 'training_sites' => collect($summary['training_sites'])->map(fn (array $site) => $locale === 'en' ? ($site['name_en'] ?? $site['name_ar']) : $site['name_ar'])->join('، '),
                 'courses_rotations' => collect($summary['courses'])->map(function (array $course) use ($locale) {
                     $name = $locale === 'en' ? ($course['name_en'] ?? $course['name_ar']) : $course['name_ar'];
+
                     return trim(($course['code'] ?? '').' · '.$name, ' ·');
                 })->join('، '),
                 'student_count' => $summary['student_count'],
@@ -498,6 +518,7 @@ class ClinicalFieldMonitoringController extends Controller
             $existing = collect($payload['specialties'] ?? [])->keyBy('code');
             $payload['specialties'] = $specialties->map(function (array $specialty) use ($existing, $locale) {
                 $saved = $existing->get($specialty['code'], []);
+
                 return [
                     ...$saved,
                     ...$specialty,
@@ -562,6 +583,9 @@ class ClinicalFieldMonitoringController extends Controller
     private function ensureEditable(User $user, ClinicalFieldForm $form): void
     {
         $this->ensureVisible($user, $form);
+        if (! $this->can($user, 'clinical_field_monitoring.manage')) {
+            $this->ensurePermission($user, ClinicalFieldFormSchema::createPermission($form->type));
+        }
         if ($form->creator_user_id !== $user->id && ! $this->can($user, 'clinical_field_monitoring.manage')) {
             abort(403);
         }
@@ -621,6 +645,7 @@ class ClinicalFieldMonitoringController extends Controller
     {
         if ($form->type !== ClinicalFieldFormSchema::DIRECTOR_SUPERVISORY_VISIT) {
             $this->notify($form->recipient, $form, $action);
+
             return;
         }
 

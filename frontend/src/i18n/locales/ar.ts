@@ -1,9 +1,11 @@
+import { arAttendanceRegister } from '../attendanceRegisterMessages';
 import { arAcademicExam } from '../academicCalendarMessages';
 import { arClinicalFeedback } from '../clinicalFeedbackMessages';
 import type en from './en';
 
 const ar: typeof en = {
   academicExam: arAcademicExam,
+  attendanceRegister: arAttendanceRegister,
   clinicalFeedback: arClinicalFeedback,
   supervisorMiniGroup: {
     title: 'الميني أوسكي', outOf: 'من', submit: 'إرسال الميني أوسكي للمجموعة', submitted: 'تم إرسال الميني أوسكي للمجموعة',
@@ -183,6 +185,7 @@ const ar: typeof en = {
     },
   },
   common: {
+    close: 'إغلاق',
     appName: 'نظام إدارة الدائرة السريرية — كلية الطب',
     appShortName: 'CDMS',
     organization: 'جامعة الخليل — كلية الطب',

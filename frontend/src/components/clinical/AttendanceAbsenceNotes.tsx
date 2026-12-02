@@ -24,7 +24,7 @@ export function AttendanceAbsenceNotes({ day }: { day: AbsenceNoteRecord }) {
     mutationFn: () => apiFetch<Note>(url, { method: 'POST', body: { body: body.trim() } }),
     onSuccess: async () => {
       setBody(''); setPage(1);
-      await Promise.all([client.invalidateQueries({ queryKey }), client.invalidateQueries({ queryKey: ['attendance-review-group'] })]);
+      await Promise.all([client.invalidateQueries({ queryKey }), client.invalidateQueries({ queryKey: ['attendance-review-group'] }), client.invalidateQueries({ queryKey: ['attendance-period-register'] })]);
     },
   });
   const count = Number(query.data?.meta.total ?? day.absence_notes_count ?? 0);

@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { AlertTriangle, ChevronLeft, ChevronRight, Mail, Users } from 'lucide-react';
+import { AlertTriangle, ChevronLeft, ChevronRight, Mail } from 'lucide-react';
 import { ApiError, apiFetch } from '@/api/client';
 import { useAuth } from '@/auth/AuthContext';
 import { useI18n } from '@/i18n/I18nContext';
@@ -13,7 +13,7 @@ import { Modal } from '@/components/ui/Modal';
 import { SupervisorStudentPhoto } from '@/components/clinical/SupervisorStudentPhoto';
 import { AttendanceAbsenceNotes, type AbsenceNoteRecord } from '@/components/clinical/AttendanceAbsenceNotes';
 
-type Named = { id?: number; code?: string; name?: string; name_ar?: string; name_en?: string | null };
+type Named = { id?: number | null; code?: string; name?: string; name_ar?: string; name_en?: string | null };
 type Student = { id: number; university_number: string; full_name_ar: string; full_name_en?: string | null; photo_url?: string | null };
 type AttendanceGroup = { assignment_id: number; student_group_id?: number | null; student_subgroup_id?: number | null; rotation_id?: number | null; academic_level?: string | null; academic_year?: Named | null; course?: Named | null; group_name?: string | null; subgroup_name?: string | null; batch_year?: number | null; student_count: number };
 type AttendanceSubgroup = { key: string; name: string; studentCount: number; entries: AttendanceGroup[] };
@@ -33,27 +33,30 @@ export function organizeAttendanceGroups(groups: AttendanceGroup[]): AttendanceM
   }
   return [...main.values()].map(group => ({ key: group.key, id: group.id, name: group.name, academicYear: group.academicYear, academicLevel: group.academicLevel, subgroups: [...group.subgroupMap.values()].sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true })) })).sort((a, b) => `${a.academicYear?.code ?? ''}:${a.name}`.localeCompare(`${b.academicYear?.code ?? ''}:${b.name}`, undefined, { numeric: true }));
 }
-type Day = AbsenceNoteRecord & { date: string; scheduled: boolean; status: 'present' | 'absent' | 'late' | 'excused' | null; lecture_id?: number; lecture_title?: string; check_in_at?: string | null; check_out_at?: string | null; recording_source?: string | null; is_incomplete?: boolean; note?: string | null; recorded_by?: string | null; qr_session?: { state: string; check_in_opened_at?: string | null; check_in_closed_at?: string | null; check_out_opened_at?: string | null; finalized_at?: string | null } | null; supervisor?: { full_name_ar?: string; full_name_en?: string | null } | null; training_site?: Named | null };
+type Day = Omit<AbsenceNoteRecord, 'record_type'> & { record_type?: 'clinical' | 'university' | 'field'; occurrence_key?: string; pending_approval?: boolean; field_conflict?: boolean; field_observations?: Array<{id:number;status:'present'|'absent';recorded_by?:string|null;reference:string}>; date: string; scheduled: boolean; status: 'present' | 'absent' | 'late' | 'excused' | null; lecture_id?: number; lecture_title?: string; check_in_at?: string | null; check_out_at?: string | null; recording_source?: string | null; is_incomplete?: boolean; note?: string | null; recorded_by?: string | null; qr_session?: { state: string; check_in_opened_at?: string | null; check_in_closed_at?: string | null; check_out_opened_at?: string | null; finalized_at?: string | null } | null; supervisor?: { full_name_ar?: string; full_name_en?: string | null } | null; training_site?: Named | null };
 type StudentWeek = { student_id: number; assigned: boolean; schedule_issue?: 'supervisor_missing' | 'site_missing' | 'no_matching_availability' | null; days: Day[] };
-type Week = { number: number; start_date: string; end_date: string; students: StudentWeek[] };
+type Period = { key:string; id:number|null; name_ar:string; name_en?:string|null; start_date:string; end_date:string; weeks_count:number; rotation_ids?:number[] };
+type Week = { courses?:Named[]; number: number; start_date: string; end_date: string; students: StudentWeek[] };
 type Rotation = { id: number; course?: Named | null; clinical_period?: Named | null; weeks: Week[] };
-type Subgroup = { id: number; name: string; students: Student[]; rotations: Rotation[] };
-type ReviewGroup = { student_group_id: number; subgroups: Subgroup[] };
+type Subgroup = { id: number; name: string; students: Student[]; weeks: Week[] };
+type ReviewGroup = { period:Period; student_group_id: number; subgroups: Subgroup[] };
 type Warning = { student: Student & { email: string }; rotation_id: number; course: Named; absent_days: number; total_required_days: number; absence_percentage: number; current_threshold: 10 | 20; last_sent: { '10': { sent_at: string } | null; '20': { sent_at: string } | null } };
 type Selection = { student: Student; week: Week; row: StudentWeek; course?: Named | null };
 const shortDate = (date: string, ar: boolean) => new Intl.DateTimeFormat(ar ? 'ar-PS' : 'en-GB', { day: '2-digit', month: '2-digit' }).format(new Date(`${date.slice(0, 10)}T12:00:00`));
 const shortTime = (date: string | null | undefined, ar: boolean) => date ? new Intl.DateTimeFormat(ar ? 'ar-PS' : 'en-GB', { hour: '2-digit', minute: '2-digit' }).format(new Date(date)) : '—';
 const nameOf = (value: Named | null | undefined, ar: boolean) => ar ? value?.name_ar || value?.name : value?.name_en || value?.name_ar || value?.name;
 const statusOf = (status: Day['status'], tr: (a: string, e: string) => string) => status === 'present' ? tr('حاضر', 'Present') : status === 'absent' ? tr('غائب', 'Absent') : status === 'late' ? tr('متأخر', 'Late') : status === 'excused' ? tr('بعذر', 'Excused') : tr('لم يُرصد', 'Not recorded');
-const occurrenceKey = (day:Day) => day.lecture_id ? `university:${day.lecture_id}:${day.date}` : `clinical:${day.date}`;
+const occurrenceKey = (day:Day) => day.occurrence_key || (day.lecture_id ? `university:${day.lecture_id}:${day.date}` : `clinical:${day.date}`);
 
 export function AttendanceMasterPage() {
   const { can } = useAuth();
-  const { locale } = useI18n();
+  const { locale, t } = useI18n();
   const ar = locale === 'ar';
   const tr = (a: string, e: string) => ar ? a : e;
   const cache = useQueryClient();
   const [mainKey, setMainKey] = useState('');
+  const [periodKey, setPeriodKey] = useState('');
+  const [subgroupId, setSubgroupId] = useState('all');
   const [selection, setSelection] = useState<Selection | null>(null);
   const [activeTab, setActiveTab] = useState<'register' | 'alerts'>('register');
   const [mailNotice, setMailNotice] = useState('');
@@ -61,10 +64,13 @@ export function AttendanceMasterPage() {
   const groups = useMemo(() => organizeAttendanceGroups(Array.isArray(groupsQuery.data) ? groupsQuery.data : []), [groupsQuery.data]);
   useEffect(() => { if (groups.length && !groups.some(group => group.key === mainKey)) setMainKey(groups[0].key); }, [groups, mainKey]);
   const main = groups.find(group => group.key === mainKey) ?? groups[0];
-  const reviewQuery = useQuery({ queryKey: ['attendance-review-group', main?.id], queryFn: () => apiFetch<ReviewGroup>(`/attendance-records/review-group?student_group_id=${main!.id}`), enabled: can('attendance.review') && main?.id != null });
+  const periodsQuery = useQuery({ queryKey: ['attendance-register-periods', main?.id], queryFn: () => apiFetch<Period[]>(`/attendance-records/periods?student_group_id=${main!.id}`), enabled: can('attendance.review') && main?.id != null });
+  const periods = periodsQuery.data || [];
+  useEffect(() => { if (!periods.length || periods.some(p => p.key === periodKey)) return; const today = new Intl.DateTimeFormat('en-CA', {timeZone:'Asia/Hebron'}).format(new Date()); const current = periods.find(p => p.start_date <= today && p.end_date >= today) || [...periods].reverse().find(p => p.start_date <= today) || periods[0]; setPeriodKey(current.key); setSelection(null); }, [periodsQuery.data, periodKey]);
+  const reviewQuery = useQuery({ queryKey: ['attendance-period-register', main?.id, periodKey], queryFn: () => apiFetch<ReviewGroup>(`/attendance-records/period-register?student_group_id=${main!.id}&period_key=${encodeURIComponent(periodKey)}`), enabled: can('attendance.review') && main?.id != null && periods.some(p => p.key === periodKey) });
   const studentIds = useMemo(() => new Set(reviewQuery.data?.subgroups.flatMap(subgroup => subgroup.students.map(student => student.id)) ?? []), [reviewQuery.data]);
-  const warningsQuery = useQuery({ queryKey: ['attendance-warnings', main?.academicYear?.id], queryFn: () => apiFetch<Warning[]>(`/attendance-warnings?academic_year_id=${main!.academicYear!.id}`), enabled: can('attendance.review') && Boolean(reviewQuery.data && main?.academicYear?.id) });
-  const warnings = (warningsQuery.data ?? []).filter(row => studentIds.has(row.student.id));
+  const warningsQuery = useQuery({ queryKey: ['attendance-warnings', main?.academicYear?.id], queryFn: () => apiFetch<Warning[]>(`/attendance-warnings?academic_year_id=${main!.academicYear!.id}`), enabled: can('attendance.review') && Boolean(activeTab === 'alerts' && reviewQuery.data && main?.academicYear?.id) });
+  const warnings = (warningsQuery.data ?? []).filter(row => studentIds.has(row.student.id) && (!reviewQuery.data?.period.rotation_ids || reviewQuery.data.period.rotation_ids.includes(row.rotation_id)));
   const sendWarning = useMutation({ mutationFn: ({ warning, resend }: { warning: Warning; resend: boolean }) => apiFetch<{ recipient_email: string }>('/attendance-warnings/send', { method: 'POST', body: { student_id: warning.student.id, rotation_id: warning.rotation_id, threshold_percent: warning.current_threshold, resend } }), onSuccess: async result => { setMailNotice(tr(`تم إرسال التنبيه إلى ${result.recipient_email}.`, `Warning sent to ${result.recipient_email}.`)); await cache.invalidateQueries({ queryKey: ['attendance-warnings'] }); }, onError: error => setMailNotice(error instanceof ApiError ? error.message : tr('تعذر إرسال البريد.', 'Unable to send email.')) });
   if (!can('attendance.review')) return <ErrorState title={tr('لا تملك صلاحية عرض سجل الحضور', 'Access denied')} />;
   if (groupsQuery.isLoading) return <LoadingState />;
@@ -73,16 +79,18 @@ export function AttendanceMasterPage() {
     <PageHeader title={tr('سجل الحضور والغياب', 'Attendance register')} />
     {['university_lectures.manage','university_lectures.attendance.view','university_lectures.attendance.manage','university_lectures.attendance.correct_approved','attendance.record'].some(can)&&<Link to="/attendance/university" className="inline-flex min-h-10 items-center gap-2 rounded-xl border border-teal-200 bg-teal-50 px-4 text-xs font-black text-teal-900 hover:bg-teal-100">{tr('إعداد ومراجعة حضور محاضرات الجامعة','University lectures: setup and attendance')}</Link>}
     {!groups.length ? <EmptyState message={tr('لا توجد مجموعات في توزيع سريري منشور ضمن صلاحياتك.', 'No published groups in your access scope.')} /> : <>
-      <section className="flex flex-wrap items-end justify-between gap-3 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm"><label className="block w-full max-w-lg text-xs font-black text-slate-700">{tr('المجموعة الرئيسية', 'Main group')}<select value={main?.key ?? ''} onChange={event => { setMainKey(event.target.value); setSelection(null); setMailNotice(''); }} className="mt-2 h-11 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm font-bold text-slate-900 focus:border-teal-500">{groups.map(group => <option key={group.key} value={group.key}>{group.name} · {group.academicYear?.code ?? '—'}</option>)}</select></label><span className="inline-flex items-center gap-2 rounded-full bg-teal-50 px-3 py-2 text-xs font-bold text-teal-800"><Users className="h-4 w-4" />{reviewQuery.data?.subgroups.length ?? main?.subgroups.length ?? 0} {tr('مجموعات فرعية', 'subgroups')}</span></section>
-      {reviewQuery.isLoading ? <LoadingState /> : reviewQuery.isError ? <ErrorState onRetry={() => reviewQuery.refetch()} /> : !reviewQuery.data?.subgroups.length ? <EmptyState message={tr('لا توجد مجموعات فرعية مكلّفة.', 'No assigned subgroups.')} /> : <>
+      <section className="grid gap-3 rounded-2xl border border-slate-200 bg-white p-4 sm:grid-cols-3"><label className="block w-full max-w-lg text-xs font-black text-slate-700">{tr('المجموعة الرئيسية', 'Main group')}<select value={main?.key ?? ''} onChange={event => { setMainKey(event.target.value); setSubgroupId('all'); setSelection(null); setMailNotice(''); }} className="mt-2 h-11 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm font-bold text-slate-900 focus:border-teal-500">{groups.map(group => <option key={group.key} value={group.key}>{group.name} · {group.academicYear?.code ?? '—'}</option>)}</select></label><label className="text-xs font-bold text-slate-700">{t('attendanceRegister.period')}<select className="mt-2 min-h-11 w-full rounded-xl border border-slate-200 bg-white px-3 text-base" value={periods.some(p=>p.key===periodKey)?periodKey:''} onChange={e=>{setPeriodKey(e.target.value);setSelection(null);setSubgroupId('all');}}><option value="" disabled>—</option>{periods.map(p=><option key={p.key} value={p.key}>{nameOf(p,ar)}</option>)}</select></label><label className="text-xs font-bold text-slate-700">{t('attendanceRegister.subgroup')}<select className="mt-2 min-h-11 w-full rounded-xl border border-slate-200 bg-white px-3 text-base" value={subgroupId} onChange={e=>{setSubgroupId(e.target.value);setSelection(null);}}><option value="all">{t('attendanceRegister.allSubgroups')}</option>{reviewQuery.data?.subgroups.map(s=><option key={s.id} value={s.id}>{s.name}</option>)}</select></label></section>
+      {periodsQuery.isError ? <ErrorState onRetry={()=>periodsQuery.refetch()}/> : periodsQuery.isLoading || reviewQuery.isLoading ? <LoadingState /> : reviewQuery.isError ? <ErrorState onRetry={() => reviewQuery.refetch()} /> : !reviewQuery.data?.subgroups.length ? <EmptyState message={tr('لا توجد مجموعات فرعية مكلّفة.', 'No assigned subgroups.')} /> : <>
         <div role="tablist" aria-label={tr('أقسام الحضور', 'Attendance sections')} className="grid grid-cols-2 gap-1 rounded-xl border border-slate-200 bg-white p-1">
           <button type="button" role="tab" aria-selected={activeTab === 'register'} onClick={() => setActiveTab('register')} className={activeTab === 'register' ? 'rounded-lg bg-teal-700 px-4 py-2.5 text-xs font-black text-white' : 'rounded-lg px-4 py-2.5 text-xs font-black text-slate-600 hover:bg-slate-50'}>{tr('سجل الحضور', 'Attendance')}</button>
           <button type="button" role="tab" aria-selected={activeTab === 'alerts'} onClick={() => setActiveTab('alerts')} className={activeTab === 'alerts' ? 'rounded-lg bg-teal-700 px-4 py-2.5 text-xs font-black text-white' : 'rounded-lg px-4 py-2.5 text-xs font-black text-slate-600 hover:bg-slate-50'}>{tr('تنبيهات الغياب', 'Absence alerts')}{warnings.length ? ` (${warnings.length})` : ''}</button>
         </div>
         {activeTab === 'register' && <>
-        {reviewQuery.data.subgroups.map(subgroup => <section key={subgroup.id} className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm"><header className="flex items-center justify-between border-b border-slate-100 px-4 py-3 sm:px-5"><div><h2 className="text-lg font-black text-teal-900">{tr('المجموعة الفرعية', 'Subgroup')} <span dir="ltr">{subgroup.name}</span></h2><p className="text-xs text-slate-500">{subgroup.students.length} {tr('طلاب', 'students')}</p></div><span className="text-xs text-slate-500">{subgroup.rotations.length} {tr('مساقات', 'courses')}</span></header>{subgroup.rotations.length ? subgroup.rotations.map(rotation => <RotationMatrix key={rotation.id} rotation={rotation} students={subgroup.students} ar={ar} tr={tr} onSelect={setSelection} />) : <p className="p-5 text-xs text-slate-500">{tr('لا توجد أسابيع مكلّفة.', 'No assigned weeks.')}</p>}</section>)}
+        <p className="text-xs leading-6 text-slate-500">{t('attendanceRegister.sources')}</p>
+        {reviewQuery.data.subgroups.filter(s=>subgroupId==='all'||String(s.id)===subgroupId).map(subgroup => <section key={subgroup.id} className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm"><header className="flex items-center justify-between border-b border-slate-100 px-4 py-3 sm:px-5"><div><h2 className="text-lg font-black text-teal-900">{t('attendanceRegister.subgroup')} <bdi>{subgroup.name}</bdi></h2><p className="text-xs text-slate-500">{subgroup.students.length} {tr('طلاب', 'students')}</p></div><span className="text-xs text-slate-500">{nameOf(reviewQuery.data.period,ar)}</span></header><RotationMatrix key={periodKey} rotation={{id:0,weeks:subgroup.weeks}} students={subgroup.students} ar={ar} tr={tr} onSelect={setSelection} /></section>)}
+
         </>}
-        {activeTab === 'alerts' && <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm"><header className="flex items-center justify-between border-b border-slate-100 px-4 py-3 sm:px-5"><div><h2 className="flex items-center gap-2 text-sm font-black text-slate-900"><AlertTriangle className="h-4 w-4 text-amber-600" />{tr('تنبيهات الغياب التراكمية', 'Cumulative absence alerts')}</h2><p className="text-xs text-slate-500">{tr('لطلبة المجموعة المختارة عبر مساقاتهم.', 'For this group across their courses.')}</p></div><span className="rounded-full bg-amber-50 px-3 py-1 text-xs font-bold text-amber-800">{warnings.length}</span></header>{mailNotice && <p role="status" className="m-4 rounded-lg bg-teal-50 p-3 text-xs text-teal-800">{mailNotice}</p>}{warningsQuery.isLoading ? <LoadingState /> : warningsQuery.isError ? <div className="p-4"><ErrorState onRetry={() => warningsQuery.refetch()} /></div> : !warnings.length ? <p className="p-5 text-xs text-slate-500">{tr('لا توجد تنبيهات غياب حاليًا.', 'No absence alerts right now.')}</p> : <div className="divide-y divide-slate-100">{warnings.map(warning => { const sent = warning.last_sent[String(warning.current_threshold) as '10' | '20']; return <article key={`${warning.student.id}-${warning.rotation_id}`} className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-5"><div><b className="text-xs text-slate-900">{ar ? warning.student.full_name_ar : warning.student.full_name_en || warning.student.full_name_ar}</b><p className="text-[11px] text-slate-500">{nameOf(warning.course, ar)} · {warning.absent_days}/{warning.total_required_days} {tr('غياب', 'absences')} · {Number(warning.absence_percentage).toFixed(1)}%</p></div><div className="flex items-center gap-2"><span className={`rounded-full px-2 py-1 text-[10px] font-black ${warning.current_threshold === 20 ? 'bg-rose-50 text-rose-700' : 'bg-amber-50 text-amber-700'}`}>{warning.current_threshold === 20 ? tr('إنذار رسمي', 'Formal warning') : tr('تنبيه أولي', 'Initial notice')}</span>{sent && <span className="text-[10px] text-teal-700">{tr('أُرسل', 'Sent')}</span>}{can('attendance.notify') && <button type="button" disabled={sendWarning.isPending} onClick={() => { if (window.confirm(tr(`إرسال التنبيه إلى ${warning.student.email}؟`, `Send warning to ${warning.student.email}?`))) sendWarning.mutate({ warning, resend: Boolean(sent) }); }} className="inline-flex items-center gap-1 rounded-lg bg-teal-700 px-3 py-2 text-[11px] font-bold text-white disabled:opacity-50"><Mail className="h-3.5 w-3.5" />{sent ? tr('إعادة الإرسال', 'Resend') : tr('إرسال', 'Send')}</button>}</div></article>; })}</div>}</section>}
+        {activeTab === 'alerts' && <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm"><header className="flex items-center justify-between border-b border-slate-100 px-4 py-3 sm:px-5"><div><h2 className="flex items-center gap-2 text-sm font-black text-slate-900"><AlertTriangle className="h-4 w-4 text-amber-600" />{tr('تنبيهات الغياب التراكمية', 'Cumulative absence alerts')}</h2><p className="text-xs text-slate-500">{tr('تنبيهات تراكمية لمساقات الفترة المختارة. الرصد الميداني لا يدخل في الإنذار.', 'Cumulative course alerts for the selected period. Field observations are excluded.')}</p></div><span className="rounded-full bg-amber-50 px-3 py-1 text-xs font-bold text-amber-800">{warnings.length}</span></header>{mailNotice && <p role="status" className="m-4 rounded-lg bg-teal-50 p-3 text-xs text-teal-800">{mailNotice}</p>}{warningsQuery.isLoading ? <LoadingState /> : warningsQuery.isError ? <div className="p-4"><ErrorState onRetry={() => warningsQuery.refetch()} /></div> : !warnings.length ? <p className="p-5 text-xs text-slate-500">{tr('لا توجد تنبيهات غياب حاليًا.', 'No absence alerts right now.')}</p> : <div className="divide-y divide-slate-100">{warnings.map(warning => { const sent = warning.last_sent[String(warning.current_threshold) as '10' | '20']; return <article key={`${warning.student.id}-${warning.rotation_id}`} className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-5"><div><b className="text-xs text-slate-900">{ar ? warning.student.full_name_ar : warning.student.full_name_en || warning.student.full_name_ar}</b><p className="text-[11px] text-slate-500">{nameOf(warning.course, ar)} · {warning.absent_days}/{warning.total_required_days} {tr('غياب', 'absences')} · {Number(warning.absence_percentage).toFixed(1)}%</p></div><div className="flex items-center gap-2"><span className={`rounded-full px-2 py-1 text-[10px] font-black ${warning.current_threshold === 20 ? 'bg-rose-50 text-rose-700' : 'bg-amber-50 text-amber-700'}`}>{warning.current_threshold === 20 ? tr('إنذار رسمي', 'Formal warning') : tr('تنبيه أولي', 'Initial notice')}</span>{sent && <span className="text-[10px] text-teal-700">{tr('أُرسل', 'Sent')}</span>}{can('attendance.notify') && <button type="button" disabled={sendWarning.isPending} onClick={() => { if (window.confirm(tr(`إرسال التنبيه إلى ${warning.student.email}؟`, `Send warning to ${warning.student.email}?`))) sendWarning.mutate({ warning, resend: Boolean(sent) }); }} className="inline-flex items-center gap-1 rounded-lg bg-teal-700 px-3 py-2 text-[11px] font-bold text-white disabled:opacity-50"><Mail className="h-3.5 w-3.5" />{sent ? tr('إعادة الإرسال', 'Resend') : tr('إرسال', 'Send')}</button>}</div></article>; })}</div>}</section>}
       </>}
     </>}
     <Modal isOpen={Boolean(selection)} onClose={() => setSelection(null)} title={selection ? `${ar ? selection.student.full_name_ar : selection.student.full_name_en || selection.student.full_name_ar} · ${tr('الأسبوع', 'Week')} ${selection.week.number}` : ''} maxWidth="lg">{selection && <WeekDetails selection={selection} ar={ar} tr={tr} />}</Modal>
@@ -99,20 +107,19 @@ function RotationMatrix({
   onSelect: (selection: Selection) => void;
 }) {
   const [mobileWeekIndex, setMobileWeekIndex] = useState(0);
-  const visibleWeek = rotation.weeks[mobileWeekIndex];
 
   return <div className="border-b border-slate-100 last:border-0">
-    <div className="flex items-center justify-between gap-2 bg-slate-50 px-4 py-3 sm:px-5">
+    {rotation.course && <div className="flex items-center justify-between gap-2 bg-slate-50 px-4 py-3 sm:px-5">
       <h3 className="text-sm font-black text-slate-900">{nameOf(rotation.course, ar) || tr('مساق غير محدد', 'Unnamed course')}</h3>
       <span dir="ltr" className="text-[11px] text-slate-500">{rotation.course?.code}</span>
-    </div>
+    </div>}
     {rotation.weeks.length > 1 && <div className="flex items-center justify-between border-b border-slate-100 px-4 py-2 sm:hidden">
-      <span className="text-[11px] font-bold text-slate-700">{tr('الأسبوع', 'Week')} {visibleWeek?.number}</span>
+      <label className="text-xs font-bold"><span className="sr-only">{tr('الأسبوع','Week')}</span><select className="min-h-11 rounded-lg border border-slate-200 bg-white px-2 text-sm" value={mobileWeekIndex} onChange={e=>setMobileWeekIndex(Number(e.target.value))}>{rotation.weeks.map((w,i)=><option key={w.number} value={i}>{tr('الأسبوع','Week')} {w.number}</option>)}</select></label>
       <div className="flex gap-1">
         <button type="button" aria-label={tr('الأسبوع السابق', 'Previous week')} disabled={mobileWeekIndex === 0}
-          onClick={() => setMobileWeekIndex(index => index - 1)} className="rounded-lg border p-2 disabled:opacity-30"><ChevronRight className="h-4 w-4" /></button>
+          onClick={() => setMobileWeekIndex(index => index - 1)} className="min-h-11 min-w-11 rounded-lg border p-2 disabled:opacity-30"><ChevronRight className={`mx-auto h-4 w-4 ${ar ? '' : 'rotate-180'}`} /></button>
         <button type="button" aria-label={tr('الأسبوع التالي', 'Next week')} disabled={mobileWeekIndex === rotation.weeks.length - 1}
-          onClick={() => setMobileWeekIndex(index => index + 1)} className="rounded-lg border p-2 disabled:opacity-30"><ChevronLeft className="h-4 w-4" /></button>
+          onClick={() => setMobileWeekIndex(index => index + 1)} className="min-h-11 min-w-11 rounded-lg border p-2 disabled:opacity-30"><ChevronLeft className={`mx-auto h-4 w-4 ${ar ? '' : 'rotate-180'}`} /></button>
       </div>
     </div>}
     <div className="overflow-x-auto">
@@ -121,17 +128,17 @@ function RotationMatrix({
           <th className="sticky start-0 z-10 min-w-[145px] border-b border-e border-slate-200 bg-teal-50 p-3 text-start sm:min-w-[210px]">{tr('الطالب', 'Student')}</th>
           {rotation.weeks.map((week, index) => <th key={week.number} className={`min-w-[110px] border-b border-e border-slate-200 p-2 text-center ${index === mobileWeekIndex ? '' : 'hidden sm:table-cell'}`}>
             {tr('الأسبوع', 'Week')} {week.number}
-            <small dir="ltr" className="mt-1 block font-normal text-slate-500">{shortDate(week.start_date, ar)}–{shortDate(week.end_date, ar)}</small>
+            <small dir="ltr" className="mt-1 block font-normal text-slate-500">{shortDate(week.start_date, ar)}–{shortDate(week.end_date, ar)}</small><div className="mt-2 space-y-1 text-[10px] font-normal text-slate-600">{week.courses?.map((course,index)=><p key={course.id||index} title={nameOf(course,ar)}>{nameOf(course,ar)}</p>)}</div>
           </th>)}
-          <th className="sm:sticky end-0 z-10 min-w-[74px] border-b border-slate-200 bg-teal-50 p-2 text-center">{tr('مجموع الغياب', 'Total absent')}</th>
+          <th className="hidden sm:table-cell sm:sticky end-0 z-10 min-w-[74px] border-b border-slate-200 bg-teal-50 p-2 text-center">{tr('مجموع الغياب', 'Total absent')}</th>
         </tr></thead>
         <tbody>{students.map(student => {
           const absenceTotal = new Set(rotation.weeks.flatMap(week => week.students.find(row => row.student_id === student.id)?.days.filter(day => day.status === 'absent').map(occurrenceKey) ?? [])).size;
           return <tr key={student.id} className="border-b border-slate-100 last:border-0">
             <th className="sticky start-0 z-10 border-e border-slate-200 bg-white p-2 text-start font-normal">
               <div className="flex items-center gap-2"><SupervisorStudentPhoto student={student} ar={ar} />
-                <span className="min-w-0"><b className="block max-w-[115px] truncate text-[11px] text-slate-900 sm:max-w-[180px]">{ar ? student.full_name_ar : student.full_name_en || student.full_name_ar}</b>
-                  <small dir="ltr" className="block text-[9px] text-slate-500">{student.university_number}</small></span></div>
+                <span className="min-w-0"><b className="block max-w-[115px] break-words text-[11px] text-slate-900 sm:max-w-[180px]">{ar ? student.full_name_ar : student.full_name_en || student.full_name_ar}</b>
+                  <small dir="ltr" className="block text-[9px] text-slate-500">{student.university_number}</small><small className="mt-1 block text-[10px] text-slate-500 sm:hidden">{tr('غياب','Absent')}: {absenceTotal}</small></span></div>
             </th>
             {rotation.weeks.map((week, index) => {
               const row = week.students.find(item => item.student_id === student.id);
@@ -139,7 +146,7 @@ function RotationMatrix({
                 {row?.assigned ? <WeekCell row={row} week={week} student={student} course={rotation.course} ar={ar} tr={tr} onSelect={onSelect} /> : <span className="text-slate-300">—</span>}
               </td>;
             })}
-            <td className="sm:sticky end-0 z-10 bg-white p-2 text-center"><b className={absenceTotal ? 'text-rose-700' : 'text-slate-600'}>{absenceTotal}</b></td>
+            <td className="hidden sm:table-cell sm:sticky end-0 z-10 bg-white p-2 text-center"><b className={absenceTotal ? 'text-rose-700' : 'text-slate-600'}>{absenceTotal}</b></td>
           </tr>;
         })}</tbody>
       </table>
@@ -151,9 +158,11 @@ function WeekCell({ row, week, student, course, ar, tr, onSelect }: {
   row: StudentWeek; week: Week; student: Student; course?: Named | null; ar: boolean;
   tr: (a: string, e: string) => string; onSelect: (selection: Selection) => void;
 }) {
+  const { t } = useI18n();
   const count = (status: Day['status']) => new Set(row.days.filter(day => day.status === status).map(occurrenceKey)).size;
-  const hasRecorded = row.days.some(day => day.status);
-  const upcoming = row.days.length > 0 && row.days.every(day => !day.status && day.date > new Date().toISOString().slice(0, 10));
+  const field = row.days.flatMap(day=>day.field_observations||[]);
+  const hasRecorded = row.days.some(day => day.status) || field.length>0;
+  const upcoming = row.days.length > 0 && row.days.every(day => !day.status && day.date > new Intl.DateTimeFormat('en-CA', {timeZone:'Asia/Hebron'}).format(new Date()));
   const label = !row.days.length
     ? tr('الجدول غير محدد', 'Schedule missing')
     : !hasRecorded
@@ -167,6 +176,8 @@ function WeekCell({ row, week, student, course, ar, tr, onSelect }: {
     {count('present') > 0 && <span className="block text-teal-800">{count('present')} {tr('حاضر', 'present')}</span>}
     {count('absent') > 0 && <span className="block text-rose-700">{count('absent')} {tr('غائب', 'absent')}</span>}
     {count('late') > 0 && <span className="block text-amber-700">{count('late')} {tr('متأخر', 'late')}</span>}
+    {field.length>0 && <span className="block text-indigo-700">{t('attendanceRegister.field')}{row.days.some(day=>day.field_conflict)?' ⚠':''}</span>}
+    {row.days.some(day=>day.pending_approval)&&<span className="block text-amber-700">{t('attendanceRegister.pendingLecture')}</span>}
     {count('excused') > 0 && <span className="block text-sky-700">{count('excused')} {tr('بعذر', 'excused')}</span>}
   </button>;
 }
@@ -174,6 +185,7 @@ function WeekCell({ row, week, student, course, ar, tr, onSelect }: {
 function WeekDetails({ selection, ar, tr }: {
   selection: Selection; ar: boolean; tr: (a: string, e: string) => string;
 }) {
+  const { t } = useI18n();
   const { row, week, course } = selection;
   const issue = row.schedule_issue === 'supervisor_missing'
     ? tr('لم يُحدد مشرف في تكليف الطالب، لذلك لا يمكن تحديد أيام دوامه.', 'No supervisor is assigned, so duty days cannot be determined.')
@@ -184,10 +196,11 @@ function WeekDetails({ selection, ar, tr }: {
         : tr('لا توجد أيام مجدولة أو مرصودة لهذا الأسبوع.', 'No scheduled or recorded days this week.');
 
   return <div className="space-y-3 text-xs">
-    <p className="text-slate-500">{nameOf(course, ar)} · {shortDate(week.start_date, ar)}–{shortDate(week.end_date, ar)}</p>
+    <p className="text-slate-500">{nameOf(course, ar) || week.courses?.map(c=>nameOf(c,ar)).join(' · ')} · {shortDate(week.start_date, ar)}–{shortDate(week.end_date, ar)}</p>
+    {row.schedule_issue && row.days.length>0 && <p className="rounded-xl bg-amber-50 p-3 text-amber-900">{issue}</p>}
     {!row.days.length ? <p className="rounded-xl bg-amber-50 p-4 text-amber-900">{issue}</p> : row.days.map((day, index) => {
       const isFuture = !day.status && day.date > new Date().toISOString().slice(0, 10);
-      const status = isFuture ? tr('لم يحن موعده', 'Upcoming') : statusOf(day.status, tr);
+      const status = day.record_type==='field' ? t('attendanceRegister.independentField') : day.pending_approval ? t('attendanceRegister.pendingApproval') : isFuture ? tr('لم يحن موعده', 'Upcoming') : statusOf(day.status, tr);
       const qrState = day.qr_session?.state === 'finalized' ? tr('معتمدة', 'Finalized')
         : day.qr_session?.state === 'check_in_open' ? tr('الدخول مفتوح', 'Check-in open')
           : day.qr_session?.state === 'check_in_closed' ? tr('الدخول مغلق', 'Check-in closed')
@@ -202,7 +215,8 @@ function WeekDetails({ selection, ar, tr }: {
         {qrState && <p className="mt-1 text-slate-500">QR · {qrState}</p>}
         {day.note && <p className="mt-2 whitespace-pre-wrap rounded-lg bg-amber-50 p-2 text-amber-900">{tr('ملاحظة المشرف', 'Supervisor note')}: {day.note}</p>}
         {day.recorded_by && <p className="mt-1 text-slate-400">{tr('سجله', 'Recorded by')} {day.recorded_by}</p>}
-        <AttendanceAbsenceNotes key={`${day.record_type}-${day.record_id}`} day={day} />
+        {day.field_observations?.map(observation=><div key={observation.id} className={`mt-2 rounded-lg border p-3 text-xs leading-6 ${day.field_conflict?'border-amber-200 bg-amber-50':'border-indigo-100 bg-indigo-50'}`}><b>{t('attendanceRegister.fieldVisit')}: {statusOf(observation.status,tr)}</b><p>{observation.recorded_by} · <bdi>{observation.reference}</bdi></p>{day.field_conflict&&<p className="font-bold text-amber-900">{t('attendanceRegister.difference')}</p>}</div>)}
+        {day.record_type!=='field' && <AttendanceAbsenceNotes key={`${day.record_type}-${day.record_id}`} day={{...day,record_type:day.record_type}} />}
       </article>;
     })}
   </div>;
