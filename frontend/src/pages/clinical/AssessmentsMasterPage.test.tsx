@@ -68,6 +68,31 @@ const mockReview = (response: ReturnType<typeof detail>) => vi.spyOn(window, 'fe
 afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); window.localStorage.removeItem('cdms.locale'); document.cookie = 'XSRF-TOKEN=; expires=Thu, 01 Jan 1970 00:00:00 GMT; path=/'; });
 
 describe('AssessmentsMasterPage review', () => {
+  it('shows period options from the catalog without downloading hidden subgroup matrices', async () => {
+    const callbacks: IntersectionObserverCallback[] = [];
+    vi.stubGlobal('IntersectionObserver', class {
+      constructor(callback: IntersectionObserverCallback) { callbacks.push(callback); }
+      observe() {}
+      disconnect() {}
+    });
+    const requested: string[] = [];
+    const catalog = { groups: groups.groups.map(group => ({ ...group, clinical_periods: [{ key: 'period:none', period: null, startDate: '2026-09-01' }] })) };
+    vi.spyOn(window, 'fetch').mockImplementation(async input => {
+      const url = String(input); requested.push(url);
+      if (url.includes('/auth/me')) return envelope(reviewer);
+      if (url.includes('/review-groups')) return envelope(catalog);
+      if (url.includes('/review-subgroup')) return envelope(detail(Number(new URL(url, 'http://localhost').searchParams.get('subgroup_id'))));
+      throw new Error(url);
+    });
+    renderWithProviders(<AssessmentsMasterPage />, { route: '/assessments' });
+    expect(await screen.findByRole('combobox', { name: 'Clinical period' })).toBeVisible();
+    expect(requested.filter(url => url.includes('/review-subgroup'))).toEqual([]);
+    await act(async () => callbacks[0]([{ isIntersecting: true } as IntersectionObserverEntry], {} as IntersectionObserver));
+    expect(await screen.findByRole('table', { name: 'Q1' })).toBeVisible();
+    expect(requested.filter(url => url.includes('/review-subgroup'))).toHaveLength(1);
+    expect(requested.some(url => url.includes('subgroup_id=12'))).toBe(false);
+  });
+
   it('reviews final OSCE once per course with recorded zero, pending students and grade-sheet status', async () => {
     mockReview(detail(11));
     renderWithProviders(<AssessmentsMasterPage />, { route: '/assessments' });

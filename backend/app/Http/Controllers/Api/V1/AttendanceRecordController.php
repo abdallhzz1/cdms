@@ -227,7 +227,7 @@ class AttendanceRecordController extends Controller
         $period = $service->periods($assignments)->firstWhere('key', $request->input('period_key'));
         abort_unless($period, 422, __('attendance_register.period_unavailable'));
 
-        return ApiResponse::success($service->build($assignments, json_decode(json_encode($this->reviewData($request, $period['rotation_ids'], false)), true), $period, $request->integer('student_subgroup_id') ?: null));
+        return ApiResponse::success($service->build($assignments, json_decode(json_encode($this->reviewData($request, $period['rotation_ids'], false, [$period['start_date'], $period['end_date']])), true), $period, $request->integer('student_subgroup_id') ?: null));
     }
 
     private function periodAssignments(int $groupId)
@@ -236,7 +236,7 @@ class AttendanceRecordController extends Controller
             ->with(['studentSubgroup.group', 'rotationBlock.rotation.clinicalPeriod.levelDates', 'rotationBlock.rotation.academicYear', 'distributionVersion.breaks'])->get();
     }
 
-    private function reviewData(Request $request, ?array $rotationIds = null, bool $includeUniversity = true): array
+    private function reviewData(Request $request, ?array $rotationIds = null, bool $includeUniversity = true, ?array $dateRange = null): array
     {
         $data = $request->validate(['student_group_id' => ['required', 'integer', 'exists:student_groups,id']]);
         $groupId = (int) $data['student_group_id'];
@@ -266,7 +266,7 @@ class AttendanceRecordController extends Controller
 
         $records = AttendanceRecord::query()
             ->whereIn('student_id', $assignments->pluck('student_id')->unique())
-            ->whereHas('session', fn ($query) => $query->whereIn('rotation_block_id', $assignments->pluck('rotation_block_id')->unique()))
+            ->whereHas('session', fn ($query) => $query->whereIn('rotation_block_id', $assignments->pluck('rotation_block_id')->unique())->when($dateRange, fn ($q) => $q->whereBetween('session_date', $dateRange)))
             ->withCount('absenceNotes')
             ->with(['session:id,rotation_block_id,training_site_id,session_date', 'recorder:id,name'])->get()
             ->groupBy(fn (AttendanceRecord $row) => implode('|', [
@@ -275,6 +275,7 @@ class AttendanceRecordController extends Controller
             ]));
         $qrSessions = ClinicalQrAttendanceSession::query()
             ->whereIn('student_clinical_assignment_id', $assignments->pluck('id'))
+            ->when($dateRange, fn ($q) => $q->whereBetween('session_date', $dateRange))
             ->orderBy('id')->get()
             ->keyBy(fn (ClinicalQrAttendanceSession $session) => implode('|', [
                 $session->rotation_block_id, $session->training_site_id ?: 0,
@@ -283,7 +284,7 @@ class AttendanceRecordController extends Controller
 
         $universityLectures = $includeUniversity ? ClinicalUniversityLecture::query()->where('student_group_id', $groupId)
             ->with('supervisor:id,full_name_ar,full_name_en')->get() : collect();
-        $universityRecords = ClinicalUniversityAttendanceRecord::query()
+        $universityRecords = $includeUniversity ? ClinicalUniversityAttendanceRecord::query()
             ->whereIn('student_id', $assignments->pluck('student_id')->unique())
             ->whereHas('session.lecture', fn ($query) => $query->where('student_group_id', $groupId))
             ->withCount('absenceNotes')
@@ -291,18 +292,25 @@ class AttendanceRecordController extends Controller
             ->get()->keyBy(fn (ClinicalUniversityAttendanceRecord $record) => implode('|', [
                 $record->student_id, $record->session?->clinical_university_lecture_id,
                 $record->session?->session_date?->toDateString(),
-            ]));
-        $universityMemberships = StudentGroupAssignment::query()->where('student_group_id', $groupId)
-            ->whereIn('student_id', $assignments->pluck('student_id')->unique())->get()->groupBy('student_id');
+            ])) : collect();
+        $universityMemberships = $includeUniversity ? StudentGroupAssignment::query()->where('student_group_id', $groupId)
+            ->whereIn('student_id', $assignments->pluck('student_id')->unique())->get()->groupBy('student_id') : collect();
 
-        $rows = $subgroups->map(function (StudentSubgroup $subgroup) use ($assignments, $memberships, $records, $qrSessions, $universityLectures, $universityRecords, $universityMemberships) {
+        $recordsByPlacement = $records->flatten(1)->groupBy(fn ($record) => implode('|', [$record->student_id, $record->session?->rotation_block_id, $record->session?->training_site_id ?: 0]));
+        $scheduledPlans = [];
+        $scheduleFor = function ($assignment, $start, $end) use (&$scheduledPlans) {
+            $key = json_encode([$assignment->rotation_block_id, $assignment->training_site_id, $assignment->supervisor_id, $assignment->course_schedule_row_id, $assignment->getAttribute('placement_dates'), $start->toDateString(), $end->toDateString()]);
+
+            return $scheduledPlans[$key] ??= $this->scheduledDates($assignment, $start, $end);
+        };
+        $rows = $subgroups->map(function (StudentSubgroup $subgroup) use ($assignments, $memberships, $records, $recordsByPlacement, $scheduleFor, $qrSessions, $universityLectures, $universityRecords, $universityMemberships, $dateRange) {
             $subgroupAssignments = $assignments->where('student_subgroup_id', $subgroup->id);
             $students = $subgroupAssignments->pluck('student')->merge(
                 ($memberships->get($subgroup->id) ?? collect())->pluck('student')
             )->filter()->unique('id')->sortBy('full_name_ar')->values();
             $rotations = $subgroupAssignments->groupBy(fn (StudentClinicalAssignment $row) => $row->rotationBlock?->rotation_id)
                 ->filter(fn ($items, $rotationId) => (bool) $rotationId)
-                ->map(function ($rotationAssignments) use ($students, $records, $qrSessions, $universityLectures, $universityRecords, $universityMemberships, $assignments) {
+                ->map(function ($rotationAssignments) use ($students, $records, $recordsByPlacement, $scheduleFor, $qrSessions, $universityLectures, $universityRecords, $universityMemberships, $assignments, $dateRange) {
                     $rotation = $rotationAssignments->first()?->rotationBlock?->rotation;
                     if (! $rotation?->start_date) {
                         return null;
@@ -313,8 +321,8 @@ class AttendanceRecordController extends Controller
                     $weekNumbers = $rotationAssignments->pluck('rotationBlock')->filter()
                         ->flatMap(fn ($block) => $block->from_week && $block->to_week
                             ? range((int) $block->from_week, (int) $block->to_week) : [])
-                        ->unique()->sort()->values();
-                    $weeks = $weekNumbers->map(function ($number) use ($rotation, $breaks, $rotationAssignments, $students, $records, $qrSessions, $universityLectures, $universityRecords, $universityMemberships, $assignments) {
+                        ->unique()->sort()->filter(fn ($number) => ! $dateRange || ($this->dateCalculator->calculateBlockStartDate($rotation->start_date, $number, $breaks) <= $dateRange[1] && $this->dateCalculator->calculateBlockEndDate($rotation->start_date, $number, $breaks) >= $dateRange[0]))->values();
+                    $weeks = $weekNumbers->map(function ($number) use ($rotation, $breaks, $rotationAssignments, $students, $records, $recordsByPlacement, $scheduleFor, $qrSessions, $universityLectures, $universityRecords, $universityMemberships, $assignments) {
                         $start = Carbon::parse($this->dateCalculator->calculateBlockStartDate($rotation->start_date, $number, $breaks))->startOfDay();
                         $end = $start->copy()->addDays(6)->endOfDay();
 
@@ -322,16 +330,14 @@ class AttendanceRecordController extends Controller
                             'number' => $number,
                             'start_date' => $start->toDateString(),
                             'end_date' => $end->toDateString(),
-                            'students' => $students->map(function (Student $student) use ($rotation, $rotationAssignments, $number, $start, $end, $records, $qrSessions, $universityLectures, $universityRecords, $universityMemberships, $assignments) {
+                            'students' => $students->map(function (Student $student) use ($rotation, $rotationAssignments, $number, $start, $end, $records, $recordsByPlacement, $scheduleFor, $qrSessions, $universityLectures, $universityRecords, $universityMemberships, $assignments) {
                                 $studentAssignments = $rotationAssignments->where('student_id', $student->id)
                                     ->filter(fn (StudentClinicalAssignment $assignment) => $assignment->rotationBlock
                                         && (int) $assignment->rotationBlock->from_week <= $number
                                         && (int) $assignment->rotationBlock->to_week >= $number);
-                                $hospitalDays = $studentAssignments->flatMap(function (StudentClinicalAssignment $assignment) use ($start, $end, $records, $qrSessions) {
-                                    $scheduled = $this->scheduledDates($assignment, $start, $end);
-                                    $matchingRecords = $records->filter(fn ($items, $key) => str_starts_with($key, implode('|', [
-                                        $assignment->student_id, $assignment->rotation_block_id, $assignment->training_site_id ?: 0,
-                                    ]).'|'))->flatMap(fn ($items) => $items)
+                                $hospitalDays = $studentAssignments->flatMap(function (StudentClinicalAssignment $assignment) use ($start, $end, $records, $recordsByPlacement, $scheduleFor, $qrSessions) {
+                                    $scheduled = $scheduleFor($assignment, $start, $end);
+                                    $matchingRecords = $recordsByPlacement->get(implode('|', [$assignment->student_id, $assignment->rotation_block_id, $assignment->training_site_id ?: 0]), collect())
                                         ->filter(fn (AttendanceRecord $record) => $record->session?->session_date?->betweenIncluded($start, $end));
                                     $dates = collect($scheduled)->merge($matchingRecords->map(fn ($record) => $record->session->session_date->toDateString()))->unique();
 

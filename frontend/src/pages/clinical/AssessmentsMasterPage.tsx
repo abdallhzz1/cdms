@@ -16,7 +16,8 @@ type Named = { id: number; code?: string; name_ar?: string; name_en?: string | n
 type Person = { id: number; full_name_ar: string; full_name_en?: string | null };
 type Student = { id: number; university_number: string; full_name_ar: string; full_name_en?: string | null; photo_url?: string | null };
 type ReviewSubgroup = { id: number; name: string; student_count: number; week_count: number; students: Student[] };
-type ReviewGroup = { key: string; academic_year: Named | null; group_name: string; academic_level: string | null; student_count: number; subgroups: ReviewSubgroup[] };
+type ReviewPeriod = { key:string; period:Named|null; startDate:string };
+type ReviewGroup = { clinical_periods?:ReviewPeriod[]; key: string; academic_year: Named | null; group_name: string; academic_level: string | null; student_count: number; subgroups: ReviewSubgroup[] };
 type ReviewAssessment = { id: number; status: string; score: string | number | null; max_score: string | number; notes: string | null; evaluator: Person | null };
 type ReviewAssignment = { id: number; supervisor: Person | null; training_site: Named | null; max_score: number; template_id: number | null };
 type ReviewStudent = { student: Student; supervisors: Person[]; assessment_assignments?: ReviewAssignment[]; assessments: ReviewAssessment[]; mini_osce?:{score:number|string;max_score:number|string}|null; ready: boolean };
@@ -51,20 +52,20 @@ export function AssessmentsMasterPage() {
   });
   const groups = groupsQuery.data?.groups ?? [];
   const selectedGroup = groups.find(group => group.key === groupKey) ?? groups[0] ?? null;
-  const subgroupPeriodQueries = useQueries({ queries: (selectedGroup?.subgroups ?? []).map(subgroup => ({
+  const subgroupPeriodQueries = useQueries({ queries: (selectedGroup?.clinical_periods === undefined ? selectedGroup?.subgroups ?? [] : []).map(subgroup => ({
     queryKey: ['clinical-assessment-review-subgroup', subgroup.id],
     queryFn: () => apiFetch<ReviewDetail>(`/clinical-assessments/review-subgroup?subgroup_id=${subgroup.id}`),
     staleTime: 60_000,
     refetchOnWindowFocus: false,
   })) });
-  const periods = [...new Map(subgroupPeriodQueries.flatMap(query => (query.data?.rotations ?? [])
+  const periods = (selectedGroup?.clinical_periods ?? [...new Map(subgroupPeriodQueries.flatMap(query => (query.data?.rotations ?? [])
     .filter(rotation => rotation.weeks.length > 0)
     .map(rotation => {
       const period = rotation.clinical_period;
       const key = period ? `period:${period.id}` : 'period:none';
       const startDate = rotation.weeks.map(week => week.start_date).filter((date): date is string => Boolean(date)).sort()[0] ?? '';
       return [key, { key, period, startDate }] as const;
-    }))).values()].sort((a, b) => (a.period?.sequence ?? Number.MAX_SAFE_INTEGER) - (b.period?.sequence ?? Number.MAX_SAFE_INTEGER) || a.startDate.localeCompare(b.startDate));
+    }))).values()]).sort((a, b) => (a.period?.sequence ?? Number.MAX_SAFE_INTEGER) - (b.period?.sequence ?? Number.MAX_SAFE_INTEGER) || a.startDate.localeCompare(b.startDate));
   const [periodChoice, setPeriodChoice] = useState('');
   const selectedPeriod = periods.find(period => period.key === periodChoice) ?? periods[0] ?? null;
 
@@ -108,7 +109,18 @@ export function AssessmentsMasterPage() {
 
 function SubgroupSection({ subgroup, ar, mode, periodKey }: { subgroup: ReviewSubgroup; ar: boolean; mode: 'assessments' | 'osce' | 'mini'; periodKey: string | null }) {
   const tr = (arabic: string, english: string) => ar ? arabic : english;
+  const section = useRef<HTMLElement>(null);
+  const [visible, setVisible] = useState(() => typeof IntersectionObserver === 'undefined');
+  useEffect(() => {
+    if (visible || !section.current) return;
+    const observer = new IntersectionObserver(entries => {
+      if (entries.some(entry => entry.isIntersecting)) { setVisible(true); observer.disconnect(); }
+    }, { rootMargin: '400px' });
+    observer.observe(section.current);
+    return () => observer.disconnect();
+  }, [visible]);
   const detailQuery = useQuery({
+    enabled: visible,
     queryKey: ['clinical-assessment-review-subgroup', subgroup.id],
     queryFn: () => apiFetch<ReviewDetail>(`/clinical-assessments/review-subgroup?subgroup_id=${subgroup.id}`),
     staleTime: 60_000,
@@ -130,13 +142,13 @@ function SubgroupSection({ subgroup, ar, mode, periodKey }: { subgroup: ReviewSu
     return { course: { ...exam.course, id: exam.course.id * 100 + checkpoint, name_ar: `ميني أوسكي الأسبوع ${checkpoint} — ${courseName(exam.course, true)}`, name_en: `Week ${checkpoint} Mini OSCE — ${courseName(exam.course, false)}` }, academic_year: exam.academic_year, max_score: exam.max_score, entry_mode: 'supervisor', student_count: rows.length, recorded_count: rows.filter(row => row.score !== null).length,
       students: rows.map(row => ({ student: row.student, osce_score: row.score, grade_status: null, recorded_by: row.supervisor ? { id: row.supervisor.id, name: personName(row.supervisor, ar) } : null })) } as FinalOsceCourse;
   }).filter((course): course is FinalOsceCourse => course !== null));
-  return <article className="overflow-hidden rounded-xl border border-slate-200 bg-white">
+  return <article ref={section} className="overflow-hidden rounded-xl border border-slate-200 bg-white">
     <header className="border-b border-slate-200 px-4 py-4 sm:px-5">
       <h2 className="flex flex-wrap items-baseline gap-2"><span className="text-xs font-bold text-slate-500">{tr('المجموعة الفرعية', 'Subgroup')}</span><b dir="ltr" className="text-2xl font-black tracking-wide text-teal-800">{subgroup.name}</b></h2>
       <p className="mt-1 text-[11px] text-slate-500">{subgroup.student_count} {tr('طلاب', 'students')}{mode === 'assessments' && <> · {subgroup.week_count} {tr('مواعيد تقييم', 'assessment slots')}</>}</p>
     </header>
     <div>
-      {detailQuery.isLoading ? <LoadingState /> : detailQuery.isError ? <ErrorState onRetry={() => detailQuery.refetch()} /> : <>
+      {!visible || detailQuery.isLoading ? <LoadingState /> : detailQuery.isError ? <ErrorState onRetry={() => detailQuery.refetch()} /> : <>
         {mode === 'assessments' ? <>
           {!detail?.rotations.length && <p className="px-3 py-3 text-xs text-slate-500">{tr('لا توجد أسابيع تكليف منشورة لهذه المجموعة بعد.', 'No published assignment weeks for this subgroup yet.')}</p>}
           <AssessmentWeekTable students={subgroup.students} rotations={rotations} ar={ar} label={subgroup.name} periodKey={periodKey} />

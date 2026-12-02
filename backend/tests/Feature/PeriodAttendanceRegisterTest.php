@@ -95,6 +95,21 @@ class PeriodAttendanceRegisterTest extends TestCase
         return $this->actingAs($this->user)->getJson('/api/v1/attendance-records/period-register?student_group_id='.$this->group->id.'&period_key=period:'.$period->id);
     }
 
+    public function test_annual_rotation_keeps_the_selected_periods_actual_records_after_range_filtering(): void
+    {
+        $assignment = $this->assignment($this->first, 1, 24, 'Annual medicine');
+        $assignment->rotationBlock->rotation->update(['clinical_period_id' => null, 'duration_weeks' => 24, 'end_date' => '2027-02-20']);
+        foreach (['2026-09-07' => 'absent', '2026-11-30' => 'present'] as $date => $status) {
+            $session = ClinicalSession::create(['rotation_block_id' => $assignment->rotation_block_id, 'training_site_id' => $this->site->id, 'session_date' => $date, 'title' => 'Annual course']);
+            AttendanceRecord::create(['clinical_session_id' => $session->id, 'student_id' => $this->student->id, 'status' => $status]);
+        }
+        $response = $this->register($this->second)->assertOk()->assertJsonCount(12, 'data.subgroups.0.weeks');
+        $days = collect($response->json('data.subgroups.0.weeks'))->flatMap(fn ($week) => $week['students'])->flatMap(fn ($student) => $student['days']);
+        $this->assertSame('present', $days->firstWhere('date', '2026-11-30')['status']);
+        $this->assertFalse($days->contains('date', '2026-09-07'));
+        $this->assertDatabaseCount('attendance_records', 2);
+    }
+
     public function test_courses_share_twelve_week_columns_and_other_periods_do_not_leak(): void
     {
         $a = $this->assignment($this->first, 1, 6, 'Surgery');
