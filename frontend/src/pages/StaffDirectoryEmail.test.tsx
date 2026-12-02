@@ -1,0 +1,27 @@
+import { afterEach, expect, it, vi } from 'vitest';
+import { screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { renderWithProviders } from '@/test/renderWithProviders';
+import { StaffAllocationsPage } from './StaffAllocationsPage';
+import { ClinicalSupervisorsDirectoryPage } from './clinical/ClinicalSupervisorsDirectoryPage';
+const envelope=(data:unknown)=>new Response(JSON.stringify({success:true,data,errors:{},meta:{}}),{headers:{'Content-Type':'application/json'}});
+afterEach(()=>{vi.restoreAllMocks();localStorage.clear();});
+const doctors=[1,2].map(id=>({id,user_id:id,full_name_ar:`مشرف ${id}`,full_name_en:`Supervisor ${id}`,email:`doctor${id}@example.edu`,training_site_ids:[1,2]}));
+const heads=[1,2].map(id=>({id:String(id),user_id:id,assignment_id:id,name:`Head ${id}`,email:`head${id}@example.edu`,title:'Head',department_id:id,department_name:`Department ${id}`,contract_type:'Full time',kpi_complete:false,kpi_score:null,kpi_rating:''}));
+for(const kind of ['heads','supervisors'] as const) it(`includes all ${kind}, independently of search filters and repeated assignments`,async()=>{
+  localStorage.setItem('cdms.locale','en');const requests:RequestInit[]=[];
+  vi.spyOn(window,'fetch').mockImplementation(async(input,init)=>{requests.push(init??{});const url=String(input);
+    if(url.includes('/auth/me'))return envelope({id:9,name:'RTA',roles:['RTA'],permissions:[{code:'people.view',scope:'global'},{code:'training_sites.view',scope:'global'}]});
+    if(url.endsWith('/dept-heads'))return envelope([...heads,{...heads[0],assignment_id:3}]);
+    if(url.endsWith('/clinical-workforce'))return envelope({hospitals:[1,2].map(id=>({id,site_code:`S${id}`,name_ar:`مستشفى ${id}`,name_en:`Hospital ${id}`,site_type:'hospital_public',supervisors:doctors})),unassigned_doctors:[],clinical_periods:[]});
+    return envelope([]);
+  });
+  renderWithProviders(kind==='heads'?<StaffAllocationsPage/>:<ClinicalSupervisorsDirectoryPage/>);
+  const label=kind==='heads'?'Email all department heads':'Email all supervisors';
+  const getRecipients=()=>new URL(screen.getByRole('link',{name:label}).getAttribute('href')!).searchParams.get('bcc');
+  await screen.findByRole('link',{name:label});expect(getRecipients()).toBe(kind==='heads'?'head1@example.edu,head2@example.edu':'doctor1@example.edu,doctor2@example.edu');
+  const search=screen.getAllByRole('textbox')[0];await userEvent.type(search,'no matching staff');
+  await waitFor(()=>expect(search).toHaveValue('no matching staff'));
+  expect(getRecipients()?.split(',')).toHaveLength(2);
+  expect(requests.every(request=>!request.method||request.method==='GET')).toBe(true);
+});

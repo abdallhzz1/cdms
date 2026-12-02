@@ -23,6 +23,7 @@ import { LoadingState } from "@/components/ui/LoadingState";
 import { Modal } from "@/components/ui/Modal";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { useI18n } from "@/i18n/I18nContext";
+import { StaffBulkEmailAction } from '@/features/staff/StaffBulkEmailAction';
 
 type WorkDay = {
   day: string;
@@ -528,6 +529,7 @@ export function ClinicalSupervisorsDirectoryPage() {
   return (
     <div className="space-y-5 pb-20">
       <PageHeader
+        className="!flex-col !items-stretch xl:!flex-row xl:!items-center"
         title={tr(
           "دليل المشرفين والمواقع التدريبية",
           "Supervisors and training sites directory",
@@ -537,6 +539,7 @@ export function ClinicalSupervisorsDirectoryPage() {
           "An operational directory of supervisors, specialties, and hospital or online training-site links used by clinical distribution.",
         )}
       >
+        <StaffBulkEmailAction audience="supervisors" addresses={doctors.map(doctor=>doctor.email || profiles.get(doctor.user_id)?.email)}/>
         {can("clinical_supervisor_evaluations.view") && (
           <Link to="/clinical-supervisor-evaluations">
             <Button variant="outline">

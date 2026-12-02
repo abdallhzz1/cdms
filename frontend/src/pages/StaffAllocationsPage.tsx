@@ -9,6 +9,7 @@ import { ErrorState } from '@/components/ui/ErrorState';
 import { LoadingState } from '@/components/ui/LoadingState';
 import { PageHeader } from '@/components/ui/PageHeader';
 import { useI18n } from '@/i18n/I18nContext';
+import { StaffBulkEmailAction } from '@/features/staff/StaffBulkEmailAction';
 
 type DepartmentHead = {
   id: string;
@@ -62,8 +63,9 @@ export function StaffAllocationsPage() {
   if (headsQuery.isError) return <ErrorState title={tr('تعذر تحميل رؤساء الأقسام', 'Unable to load department heads')} message={tr('لم نتمكن من تحميل التكليفات الحالية. حاول مرة أخرى.', 'Current assignments could not be loaded. Please try again.')} onRetry={() => headsQuery.refetch()} />;
 
   return <div className="space-y-5 pb-20">
-    <PageHeader title={tr('دليل رؤساء الأقسام', 'Department Heads Directory')} description={tr('يعرض رؤساء الأقسام المكلفين حاليًا فقط، ويفتح ملفاتهم القيادية والتقييمات الموثقة.', 'View currently assigned department heads, their leadership profiles, and documented evaluations.')}>
+    <PageHeader className="!flex-col !items-stretch xl:!flex-row xl:!items-center" title={tr('دليل رؤساء الأقسام', 'Department Heads Directory')} description={tr('يعرض رؤساء الأقسام المكلفين حاليًا فقط، ويفتح ملفاتهم القيادية والتقييمات الموثقة.', 'View currently assigned department heads, their leadership profiles, and documented evaluations.')}>
       <div className="flex flex-wrap gap-2">
+        <StaffBulkEmailAction audience="heads" addresses={heads.map(head=>head.email)}/>
         {canViewOfficialEvaluations && <Link to="/department-head-evaluations" className="inline-flex items-center gap-2 rounded-xl border border-teal-200 bg-teal-50 px-3 py-2 text-xs font-bold text-teal-800"><ClipboardCheck className="h-4 w-4" />{tr('التقييمات الرسمية', 'Official Evaluations')}</Link>}
         {(can('departments.manage') || can('users.manage')) && <Link to="/admin/departments" className="inline-flex items-center gap-2 rounded-xl border border-teal-200 bg-teal-50 px-3 py-2 text-xs font-bold text-teal-800"><Building2 className="h-4 w-4" />{tr('إدارة الأقسام والتكليفات', 'Manage Departments and Assignments')}</Link>}
       </div>
