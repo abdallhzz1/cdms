@@ -24,7 +24,7 @@ const detail = (id: number) => ({
     course: { id: 1, code: 'MED', name_ar: 'الباطني', name_en: 'Internal Medicine' },
     academic_year: { id: 1, code: '2026/2027' }, max_score: '25.00', entry_mode: 'committee',
     student_count: 2, recorded_count: 1, students: [
-      { student: student(1), osce_score: '0.00', grade_status: 'draft', recorded_by: { id: 7, name: 'Doctor Seven' } },
+      { student: student(1), osce_score: '0.00', grade_status: 'draft', recorded_by: { id: 7, name: 'Doctor Seven' } as {id:number;name:string}|null },
       { student: student(2), osce_score: null, grade_status: null, recorded_by: null },
     ],
   }],
@@ -102,16 +102,73 @@ describe('AssessmentsMasterPage review', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Final OSCE' }));
     expect(screen.queryByRole('table', { name: 'Q1' })).not.toBeInTheDocument();
     const subgroup = screen.getByRole('heading', { name: 'Subgroup Q1' }).closest('article')!;
+    const osce = within(subgroup).getByRole('table', {name:'Final OSCE · Q1'});
     expect(within(subgroup).getByText('Internal Medicine')).toBeVisible();
     expect(within(subgroup).getByText('1/2 recorded')).toBeVisible();
-    expect(within(subgroup).getByText('0 / 25')).toBeVisible();
-    expect(within(subgroup).getByText('Recorded by: Doctor Seven · Grade sheet: Draft')).toBeVisible();
+    expect(within(osce).getByText('Out of 25')).toBeVisible();
+    const zero = within(osce).getByRole('button', {name:'Student 1 · Internal Medicine · 2026/2027 · Q1'});
+    expect(zero).toHaveTextContent('0');
     expect(within(subgroup).getByText('Not recorded')).toBeVisible();
     expect(within(subgroup).getAllByRole('button', { name: 'Enlarge student photo' })).toHaveLength(2);
     expect(screen.getByText('No assigned courses have a final OSCE in this subgroup.')).toBeVisible();
+    await userEvent.click(zero);
+    const dialog = screen.getByRole('dialog');
+    expect(within(dialog).getByText('0 / 25')).toBeVisible();
+    expect(within(dialog).getByText('Recorded by: Doctor Seven')).toBeVisible();
+    expect(within(dialog).getByText('Grade sheet: Draft')).toBeVisible();
+    expect(within(dialog).queryByRole('spinbutton')).not.toBeInTheDocument();
+    await userEvent.keyboard('{Escape}');
 
     await userEvent.click(screen.getByRole('button', { name: 'Supervisor assessments' }));
     expect(screen.getByRole('table', { name: 'Q1' })).toBeVisible();
+  });
+
+  it('combines final OSCE courses in one subgroup table without duplicating students or mixing missing marks', async () => {
+    const response=detail(11);
+    response.final_osce.push({...response.final_osce[0],course:{id:2,code:'SUR',name_ar:'الجراحة',name_en:'Surgery'},max_score:'30.00',students:[
+      {student:student(1),osce_score:'18.50',grade_status:'published',recorded_by:{id:8,name:'Doctor Eight'}},
+      {student:student(3),osce_score:'25.00',grade_status:'draft',recorded_by:null},
+    ]});
+    mockReview(response);renderWithProviders(<AssessmentsMasterPage/>,{route:'/assessments'});
+    await screen.findByRole('table',{name:'Q1'});
+    await userEvent.click(screen.getByRole('button',{name:'Final OSCE'}));
+    const subgroup=screen.getByRole('heading',{name:'Subgroup Q1'}).closest('article')!;
+    expect(within(subgroup).getByText('3 students')).toBeVisible();
+    expect(within(subgroup).getAllByRole('table')).toHaveLength(1);
+    const table=within(subgroup).getByRole('table');
+    expect(within(table).getAllByRole('rowheader').map(row=>row.textContent)).toEqual(['Student 122010001','Student 222010002','Student 322010003']);
+    expect(within(table).getAllByRole('button',{name:'Enlarge student photo'})).toHaveLength(3);
+    expect(within(table).getAllByRole('columnheader')).toHaveLength(3);
+    const first=within(table).getAllByRole('row')[1];
+    expect(within(first).getAllByRole('cell').map(cell=>cell.textContent)).toEqual(['0','18.5']);
+    const second=within(table).getAllByRole('row')[2];
+    expect(within(second).getByText('Not recorded')).toBeInTheDocument();
+    expect(within(second).getByText('Not assigned to course')).toBeInTheDocument();
+    await userEvent.click(within(first).getByRole('button',{name:'Student 1 · Surgery · 2026/2027 · Q1'}));
+    expect(within(screen.getByRole('dialog')).getByText('18.5 / 30')).toBeVisible();
+    expect(within(screen.getByRole('dialog')).getByText('Recorded by: Doctor Eight')).toBeVisible();
+    expect(within(screen.getByRole('dialog')).getByText('Grade sheet: Published')).toBeVisible();
+  });
+
+  it('pages OSCE course columns on phones while retaining one stable student roster', async () => {
+    const resize=mockMatrixWidth(350),response=detail(11);
+    response.final_osce.push({...response.final_osce[0],course:{id:2,code:'SUR',name_ar:'الجراحة',name_en:'Surgery'},max_score:'30.00',students:[{student:student(1),osce_score:'21.00',grade_status:'draft',recorded_by:null}]});
+    mockReview(response);renderWithProviders(<AssessmentsMasterPage/>,{route:'/assessments'});
+    await screen.findByRole('table',{name:'Q1'});await userEvent.click(screen.getByRole('button',{name:'Final OSCE'}));
+    const table=screen.getByRole('table',{name:'Final OSCE · Q1'});
+    expect(within(table).getAllByRole('columnheader')).toHaveLength(2);
+    expect(within(table).getByText('Internal Medicine')).toBeVisible();
+    const navigation=screen.getByRole('group',{name:'OSCE course navigation'});
+    expect(within(navigation).getByRole('button',{name:'Previous courses'})).toBeDisabled();
+    await userEvent.click(within(navigation).getByRole('button',{name:'Next courses'}));
+    expect(within(table).getByText('Surgery')).toBeVisible();
+    expect(within(table).getByText('21')).toBeVisible();
+    expect(within(table).getByText('Student 2')).toBeVisible();
+    expect(within(navigation).getByRole('button',{name:'Next courses'})).toBeDisabled();
+    resize(1000);
+    expect(screen.queryByRole('group',{name:'OSCE course navigation'})).not.toBeInTheDocument();
+    expect(within(table).getAllByRole('columnheader')).toHaveLength(3);
+    expect(within(table).getAllByRole('rowheader')).toHaveLength(2);
   });
 
   it('shows each training period separately and includes its mini OSCE in the detail', async () => {

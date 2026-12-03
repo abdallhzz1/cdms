@@ -100,7 +100,7 @@ export function AssessmentsMasterPage() {
         </section>}
       </div>
       {reviewMode === 'assessments' && <p className="text-[11px] text-slate-500">{t('assessments.matrix.hint')}</p>}
-      {reviewMode === 'osce' && <p className="text-[11px] text-slate-500">{tr('علامة OSCE النهائي مرة واحدة لكل مساق وسنة أكاديمية. حالة الكشف لا تعني اعتماد علامة الأوسكي بشكل منفصل.', 'Final OSCE is recorded once per course and academic year. The grade-sheet status is not a separate OSCE approval.')}</p>}
+      {reviewMode === 'osce' && <p className="text-[11px] text-slate-500">{tr('اضغط على خانة العلامة لعرض تفاصيل المساق وحالة الكشف.', 'Select a score cell for course details and grade-sheet status.')}</p>}
       {reviewMode === 'mini' && <p className="text-[11px] text-slate-500">{tr('علامات الميني أوسكي منفصلة عن الأوسكي النهائي، وتُعرض حسب طريقة حسابها في خطة المساق.', 'Mini OSCE scores are separate from the final OSCE and are shown by their course-plan calculation method.')}</p>}
       <section aria-label={tr('المجموعات الفرعية', 'Subgroups')} className="space-y-6">
         {selectedGroup?.subgroups.map(subgroup => <SubgroupSection key={subgroup.id} subgroup={subgroup} ar={ar} mode={reviewMode} periodKey={selectedPeriod?.key ?? null} />)}
@@ -129,6 +129,9 @@ function SubgroupSection({ subgroup, ar, mode, periodKey }: { subgroup: ReviewSu
     refetchOnWindowFocus: false,
   });
   const detail = detailQuery.data;
+  const studentCount = mode === 'osce' && detail
+    ? new Set([...subgroup.students.map(student => student.id), ...(detail.final_osce ?? []).flatMap(course => course.students.map(row => row.student.id))]).size
+    : subgroup.student_count;
   const rotations = (detail?.rotations ?? []).map(rotation => {
     const exams = (detail?.mini_osce ?? []).filter(exam => exam.mode === 'weekly_average' && exam.students.some(row => row.rotation_id === rotation.id));
     const extra: ReviewWeek[] = exams.map((exam, index) => {
@@ -147,17 +150,109 @@ function SubgroupSection({ subgroup, ar, mode, periodKey }: { subgroup: ReviewSu
   return <article ref={section} className="overflow-hidden rounded-xl border border-slate-200 bg-white">
     <header className="border-b border-slate-200 px-4 py-4 sm:px-5">
       <h2 className="flex flex-wrap items-baseline gap-2"><span className="text-xs font-bold text-slate-500">{tr('المجموعة الفرعية', 'Subgroup')}</span><b dir="ltr" className="text-2xl font-black tracking-wide text-teal-800">{subgroup.name}</b></h2>
-      <p className="mt-1 text-[11px] text-slate-500">{subgroup.student_count} {tr('طلاب', 'students')}{mode === 'assessments' && <> · {subgroup.week_count} {tr('مواعيد تقييم', 'assessment slots')}</>}</p>
+      <p className="mt-1 text-[11px] text-slate-500">{studentCount} {tr('طلاب', 'students')}{mode === 'assessments' && <> · {subgroup.week_count} {tr('مواعيد تقييم', 'assessment slots')}</>}</p>
     </header>
     <div>
       {!visible || detailQuery.isLoading ? <LoadingState /> : detailQuery.isError ? <ErrorState onRetry={() => detailQuery.refetch()} /> : <>
         {mode === 'assessments' ? <>
           {!detail?.rotations.length && <p className="px-3 py-3 text-xs text-slate-500">{tr('لا توجد أسابيع تكليف منشورة لهذه المجموعة بعد.', 'No published assignment weeks for this subgroup yet.')}</p>}
           <AssessmentWeekTable students={subgroup.students} rotations={rotations} ar={ar} label={subgroup.name} periodKey={periodKey} />
-        </> : mode === 'osce' ? <FinalOsceReview courses={detail?.final_osce ?? []} ar={ar} /> : <>{directMini.length > 0 && <div><h3 className="px-4 pt-4 text-sm font-bold">{tr('الميني أوسكي — حصة مستقلة', 'Mini OSCE — separate component')}</h3><FinalOsceReview courses={directMini} ar={ar} /></div>}{!directMini.length && <p className="px-4 py-5 text-xs text-slate-500">{tr('لا توجد علامات ميني أوسكي مستقلة لهذه المجموعة الفرعية.', 'No separate Mini OSCE scores exist for this subgroup.')}</p>}</>}
+        </> : mode === 'osce' ? <FinalOsceTable courses={detail?.final_osce ?? []} students={subgroup.students} label={subgroup.name} ar={ar} /> : <>{directMini.length > 0 && <div><h3 className="px-4 pt-4 text-sm font-bold">{tr('الميني أوسكي — حصة مستقلة', 'Mini OSCE — separate component')}</h3><FinalOsceReview courses={directMini} ar={ar} /></div>}{!directMini.length && <p className="px-4 py-5 text-xs text-slate-500">{tr('لا توجد علامات ميني أوسكي مستقلة لهذه المجموعة الفرعية.', 'No separate Mini OSCE scores exist for this subgroup.')}</p>}</>}
       </>}
     </div>
   </article>;
+}
+
+function FinalOsceTable({courses, students, label, ar}: {courses: FinalOsceCourse[]; students: Student[]; label: string; ar: boolean}) {
+  const tr = (arabic: string, english: string) => ar ? arabic : english;
+  const container = useRef<HTMLDivElement>(null);
+  const [width, setWidth] = useState(() => Math.max(240, window.innerWidth - 24));
+  const [startIndex, setStartIndex] = useState(0);
+  const [selection, setSelection] = useState<{studentId: number; columnKey: string} | null>(null);
+  const columns = courses.map(course => ({...course, key:`${course.course.id}:${course.academic_year?.id ?? ''}`, marks:new Map(course.students.map(row => [row.student.id, row]))}));
+  const roster = [...new Map([...students, ...courses.flatMap(course => course.students.map(row => row.student))].map(student => [student.id, student])).values()]
+    .sort((first, second) => first.university_number.localeCompare(second.university_number, 'en', {numeric:true}) || first.id - second.id);
+  const studentWidth = width < 640 ? Math.min(176, Math.round(width * .46)) : 216;
+  const capacity = Math.max(1, Math.floor((width - studentWidth) / 132));
+  const maxStart = Math.max(0, (Math.ceil(columns.length / capacity) - 1) * capacity);
+  const pageStart = Math.min(Math.floor(startIndex / capacity) * capacity, maxStart);
+  const visibleColumns = columns.slice(pageStart, pageStart + capacity);
+  const showYear = new Set(courses.map(course => course.academic_year?.id)).size > 1;
+  const selectedCourse = columns.find(course => course.key === selection?.columnKey);
+  const selectedRow = selectedCourse?.marks.get(selection?.studentId ?? 0);
+  const selectedStudent = roster.find(student => student.id === selection?.studentId);
+  const PreviousIcon = ar ? ChevronRight : ChevronLeft;
+  const NextIcon = ar ? ChevronLeft : ChevronRight;
+
+  useEffect(() => {
+    const element = container.current;
+    if (!element) return;
+    const measure = () => { const next = element.getBoundingClientRect().width; if (next > 0) setWidth(next); };
+    measure();
+    const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(entries => {
+      const next = entries[0]?.contentRect.width;
+      if (next && next > 0) setWidth(next);
+    });
+    observer?.observe(element);
+    window.addEventListener('resize', measure);
+    return () => { observer?.disconnect(); window.removeEventListener('resize', measure); };
+  }, [courses.length]);
+
+  if (!courses.length) return <p className="px-4 py-5 text-xs text-slate-500">{tr('لا توجد مساقات لها OSCE نهائي ضمن تكليفات هذه المجموعة الفرعية.', 'No assigned courses have a final OSCE in this subgroup.')}</p>;
+
+  return <>
+    <div ref={container} className="min-w-0">
+      {columns.length > capacity && <div role="group" aria-label={tr('التنقل بين مساقات الأوسكي', 'OSCE course navigation')} className="flex items-center justify-between gap-2 border-b border-slate-200 px-3 py-2">
+        <button type="button" aria-label={tr('المساقات السابقة', 'Previous courses')} disabled={pageStart === 0} onClick={() => setStartIndex(pageStart - capacity)} className="grid h-10 w-10 shrink-0 place-items-center rounded-lg border border-slate-200 text-teal-800 disabled:opacity-30"><PreviousIcon className="h-4 w-4" /></button>
+        <p aria-live="polite" className="text-center text-[11px] text-slate-600">{tr('المساقات', 'Courses')} <span dir="ltr" className="inline-block font-bold tabular-nums">{pageStart + 1}–{pageStart + visibleColumns.length} / {columns.length}</span></p>
+        <button type="button" aria-label={tr('المساقات التالية', 'Next courses')} disabled={pageStart >= maxStart} onClick={() => setStartIndex(pageStart + capacity)} className="grid h-10 w-10 shrink-0 place-items-center rounded-lg border border-slate-200 text-teal-800 disabled:opacity-30"><NextIcon className="h-4 w-4" /></button>
+      </div>}
+      <div role="region" aria-label={`${tr('OSCE النهائي', 'Final OSCE')} · ${label}`} tabIndex={0} className="w-full overflow-x-auto overscroll-x-contain focus-visible:outline-2 focus-visible:outline-teal-500">
+        <table aria-label={`${tr('OSCE النهائي', 'Final OSCE')} · ${label}`} dir={ar ? 'rtl' : 'ltr'} className="w-full table-fixed border-separate border-spacing-0 text-xs">
+          <colgroup><col style={{width:studentWidth}} />{visibleColumns.map(course => <col key={course.key} />)}</colgroup>
+          <thead><tr>
+            <th scope="col" className="sticky start-0 z-10 border-e border-slate-200 bg-slate-50 px-2 py-3 text-start font-bold text-slate-700 sm:px-3">{tr('الطالب', 'Student')}</th>
+            {visibleColumns.map(course => <th key={course.key} scope="col" className="border-e border-slate-200 bg-slate-50 px-2 py-3 text-center last:border-e-0">
+              <span className="block break-words text-[11px] font-bold leading-5 text-slate-800">{courseName(course.course, ar)}</span>
+              <span dir="ltr" className="mt-1 block text-[10px] font-medium text-slate-500">{course.course.code}{showYear ? ` · ${course.academic_year?.code ?? '—'}` : ''}</span>
+              <span className="mt-1 block text-[10px] font-medium text-slate-500">{tr('من', 'Out of')} {Number(course.max_score)}</span>
+              <span className="mt-1 block text-[10px] font-medium text-teal-800">{course.students.filter(row => row.osce_score !== null && row.osce_score !== undefined).length}/{course.students.length} {tr('مُدخلة', 'recorded')}</span>
+            </th>)}
+          </tr></thead>
+          <tbody>{roster.map(student => <tr key={student.id}>
+            <th scope="row" className="sticky start-0 z-10 border-e border-t border-slate-200 bg-white px-2 py-3 text-start font-normal sm:px-3">
+              <div className="flex items-center gap-1.5 sm:gap-2"><ProfilePhotoLightbox photoUrl={student.photo_url} name={studentName(student, ar)} subtitle={student.university_number} enlargeLabel={tr('تكبير صورة الطالب', 'Enlarge student photo')} size="sm" shape="circle" />
+                <div className="min-w-0 flex-1"><span className="block break-words text-[11px] font-bold leading-[1.6] text-slate-900 sm:text-xs">{studentName(student, ar)}</span><span dir="ltr" className={`mt-0.5 block break-all font-mono text-[9px] text-slate-500 sm:text-[10px] ${ar ? 'text-right' : 'text-left'}`}>{student.university_number}</span></div>
+              </div>
+            </th>
+            {visibleColumns.map(course => {
+              const row = course.marks.get(student.id);
+              const recorded = row?.osce_score !== null && row?.osce_score !== undefined;
+              return <td key={course.key} className={`border-e border-t border-slate-200 p-0 text-center last:border-e-0 ${row ? 'bg-white' : 'bg-slate-50'}`}>
+                {row ? <button type="button" aria-label={`${studentName(student, ar)} · ${courseName(course.course, ar)} · ${course.academic_year?.code ?? ''} · ${label}`} onClick={() => setSelection({studentId:student.id,columnKey:course.key})} className="flex min-h-16 w-full items-center justify-center px-2 py-3 hover:bg-teal-50 focus-visible:outline-2 focus-visible:outline-teal-500">
+                  <span dir="ltr" className={`text-sm font-black tabular-nums ${recorded ? 'text-slate-900' : 'text-slate-400'}`}>{recorded ? Number(row.osce_score) : '—'}</span>
+                  {!recorded && <span className="sr-only">{tr('بانتظار الإدخال', 'Not recorded')}</span>}
+                </button> : <span className="block px-2 py-4 text-slate-400" title={tr('الطالب غير مكلّف بهذا المساق', 'Student is not assigned to this course')}>—<span className="sr-only">{tr('غير مكلّف بالمساق', 'Not assigned to course')}</span></span>}
+              </td>;
+            })}
+          </tr>)}</tbody>
+        </table>
+      </div>
+    </div>
+    <Modal isOpen={Boolean(selectedCourse && selectedRow && selectedStudent)} onClose={() => setSelection(null)} title={`${tr('OSCE النهائي', 'Final OSCE')} · ${label}`} backdropTone="light">
+      {selectedCourse && selectedRow && selectedStudent && <div className="space-y-4 p-4">
+        <div><h3 className="text-sm font-black text-slate-900">{studentName(selectedStudent, ar)}</h3><p dir="ltr" className={`mt-1 font-mono text-xs text-slate-500 ${ar ? 'text-right' : 'text-left'}`}>{selectedStudent.university_number}</p></div>
+        <div className="rounded-xl bg-slate-50 p-3"><h4 className="text-sm font-bold text-slate-800">{courseName(selectedCourse.course, ar)}</h4><p className="mt-1 text-xs text-slate-500">{selectedCourse.course.code} · {selectedCourse.academic_year?.code ?? '—'}</p>
+          <p dir="ltr" className="mt-3 text-xl font-black tabular-nums text-teal-800">{selectedRow.osce_score === null || selectedRow.osce_score === undefined ? '—' : Number(selectedRow.osce_score)} / {Number(selectedCourse.max_score)}</p>
+        </div>
+        {selectedRow.osce_score === null || selectedRow.osce_score === undefined ? <p className="text-xs text-slate-500">{tr('بانتظار إدخال علامة الأوسكي النهائي.', 'Awaiting the final OSCE score.')}</p> : <div className="space-y-2 text-xs text-slate-600">
+          {selectedRow.recorded_by && <p>{tr('سجّلها:', 'Recorded by:')} {selectedRow.recorded_by.name}</p>}
+          {selectedRow.grade_status && <p>{tr('حالة الكشف:', 'Grade sheet:')} {statusLabel(selectedRow.grade_status, ar)}</p>}
+          <p className="text-[11px] leading-5 text-slate-500">{tr('حالة الكشف لا تعني اعتماد علامة الأوسكي بشكل منفصل.', 'The grade-sheet status is not a separate OSCE approval.')}</p>
+        </div>}
+      </div>}
+    </Modal>
+  </>;
 }
 
 function FinalOsceReview({ courses, ar }: { courses: FinalOsceCourse[]; ar: boolean }) {
@@ -395,7 +490,7 @@ function StudentAssessmentRow({ row, ar }: { row: ReviewStudent; ar: boolean }) 
 }
 
 function statusLabel(status: string, ar: boolean): string {
-  const labels: Record<string, [string, string]> = { submitted: ['مرسل', 'Submitted'], approved: ['معتمد', 'Approved'], returned: ['معاد', 'Returned'], draft: ['مسودة', 'Draft'] };
-  const value = labels[status] ?? labels.draft;
+  const labels: Record<string, [string, string]> = { submitted: ['مرسل', 'Submitted'], approved: ['معتمد', 'Approved'], returned: ['معاد', 'Returned'], draft: ['مسودة', 'Draft'], published: ['منشور', 'Published'], locked: ['مقفل', 'Locked'], archived: ['مؤرشف', 'Archived'], under_review: ['قيد المراجعة', 'Under review'], rejected: ['مرفوض', 'Rejected'], closed: ['مغلق', 'Closed'] };
+  const value = labels[status] ?? ['غير محدد', 'Unspecified'];
   return ar ? value[0] : value[1];
 }
