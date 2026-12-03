@@ -12,6 +12,7 @@ import { Button } from '@/components/ui/Button';
 import { studentEditPath } from '@/features/students/studentEditModel';
 import { isDepartmentScopedHead, visibleDepartmentLevels } from '@/features/departments/courseOwnership';
 import { StudentBulkEmailDialog } from './StudentBulkEmailDialog';
+import { StudentRegistrationDialog } from '@/features/students/StudentRegistrationDialog';
 import { gmailComposeUrl } from './studentEmail';
 import { 
   Search, ChevronRight, ChevronLeft, UserPlus, X, 
@@ -143,6 +144,7 @@ export function DirectoryPage({ kind }: { kind: DirectoryKind }) {
   const [page, setPage] = useState(1);
   const [perPage, setPerPage] = useState('50');
   const [bulkEmailOpen, setBulkEmailOpen] = useState(false);
+  const [registrationOpen, setRegistrationOpen] = useState(false);
   const [qualitySurveyId, setQualitySurveyId] = useState('');
   const [qualityParticipation, setQualityParticipation] = useState('');
 
@@ -563,6 +565,7 @@ export function DirectoryPage({ kind }: { kind: DirectoryKind }) {
         </div>
 
         {kind === 'students' && <div className="flex min-w-0 flex-wrap items-center gap-2">
+          {can('students.update')&&<Button variant="outline" onClick={()=>setRegistrationOpen(true)}><CheckCircle className="me-2 h-4 w-4"/>{locale==='ar'?'تغيير حالة تسجيل الدفعة':'Change cohort registration status'}</Button>}
           <button type="button" onClick={() => setBulkEmailOpen(true)} className="inline-flex h-10 items-center gap-1.5 rounded-xl border border-teal-200 bg-white px-3 text-xs font-bold text-teal-800 shadow-sm hover:bg-teal-50"><Mail className="h-4 w-4" />{locale === 'ar' ? 'مراسلة الطلبة' : 'Email students'}</button>
         {!departmentScoped && can('students.create') && (
           <div className="flex items-center p-1 bg-white rounded-full border border-slate-200/80 shadow-xs gap-1 shrink-0">
@@ -633,9 +636,9 @@ export function DirectoryPage({ kind }: { kind: DirectoryKind }) {
       {kind === 'students' && can('quality.view') && qualitySurveys.some(survey => survey.target_levels?.length) && <div className="flex flex-col gap-2 rounded-2xl border border-slate-200 bg-white p-3 sm:flex-row sm:items-center"><label className="min-w-0 flex-1 text-xs font-bold text-slate-600">{locale === 'ar' ? 'متابعة استبيان' : 'Survey participation'}<select value={qualitySurveyId} onChange={event => { setQualitySurveyId(event.target.value); setQualityParticipation(''); setPage(1); }} className="mt-1 h-10 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm"><option value="">{locale === 'ar' ? 'بدون تصنيف استبيان' : 'No survey filter'}</option>{qualitySurveys.filter(survey => survey.target_levels?.length).map(survey => <option key={survey.id} value={survey.id}>{survey.title}</option>)}</select></label>{qualitySurveyId && <><label className="text-xs font-bold text-slate-600">{locale === 'ar' ? 'حالة المشاركة' : 'Participation'}<select value={qualityParticipation} onChange={event => { setQualityParticipation(event.target.value); setPage(1); }} className="mt-1 h-10 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm"><option value="">{locale === 'ar' ? 'الكل' : 'All'}</option><option value="completed">{locale === 'ar' ? 'أجاب' : 'Completed'}</option><option value="pending">{locale === 'ar' ? 'لم يجب' : 'Pending'}</option></select></label><button type="button" onClick={() => navigate(`/quality/surveys/${qualitySurveyId}?tab=participation`)} className="min-h-10 self-end rounded-xl bg-teal-50 px-3 text-xs font-bold text-teal-800">{locale === 'ar' ? 'ملخص الدفعات' : 'Cohort summary'}</button></>}</div>}
 
       {/* Search & Filter Bar */}
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between bg-white p-4 rounded-2xl shadow-sm border border-slate-100">
-        <div className="flex w-full flex-col gap-2 sm:max-w-2xl sm:flex-row">
-          <div className="relative min-w-0 flex-1">
+      <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between bg-white p-4 rounded-2xl shadow-sm border border-slate-100">
+        <div className="flex w-full min-w-0 flex-col gap-2 sm:max-w-2xl sm:flex-row sm:flex-wrap">
+          <div className="relative min-w-0 flex-1 basis-full lg:basis-0">
             <div className="absolute inset-y-0 right-0 flex items-center px-3.5 text-slate-400 pointer-events-none rtl:right-0 rtl:left-auto ltr:left-0 ltr:right-auto">
               <Search className="h-4 w-4" />
             </div>
@@ -1383,6 +1386,7 @@ export function DirectoryPage({ kind }: { kind: DirectoryKind }) {
       )}
 
       {kind === 'students' && bulkEmailOpen && <StudentBulkEmailDialog cohorts={visibleCohorts.filter(cohort => cohort.value)} initialLevel={levelFilter} onClose={() => setBulkEmailOpen(false)} />}
+      {kind === 'students' && registrationOpen && <StudentRegistrationDialog cohorts={visibleCohorts.filter(cohort=>cohort.value)} initialLevel={levelFilter} onClose={()=>setRegistrationOpen(false)}/>}
     </div>
   );
 }

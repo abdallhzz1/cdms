@@ -351,6 +351,8 @@ Route::prefix('v1')->name('api.v1.')->group(function () {
 
         // Students
         Route::prefix('students')->name('students.')->group(function () {
+            Route::get('/registration-status/preview', [\App\Http\Controllers\Api\V1\StudentRegistrationStatusController::class, 'preview'])->middleware(['permission:students.view', 'permission:students.update']);
+            Route::put('/registration-status', [\App\Http\Controllers\Api\V1\StudentRegistrationStatusController::class, 'update'])->middleware(['permission:students.view', 'permission:students.update']);
             Route::get('/scope-options', [StudentController::class, 'scopeOptions'])
                 ->middleware('permission:students.view')->name('scope-options');
             Route::get('/', [StudentController::class, 'index'])
