@@ -162,13 +162,13 @@ describe('AssessmentsMasterPage review', () => {
     expect(screen.getByRole('heading', { name: 'Subgroup Q2' })).toBeVisible();
     expect(await screen.findByText('Student 3')).toBeVisible();
     expect(screen.getAllByRole('button', { name: 'Enlarge student photo' })).toHaveLength(3);
-    expect(await screen.findByRole('columnheader', { name: 'Course: Internal Medicine' })).toBeVisible();
+    expect((await screen.findAllByRole('columnheader', { name: 'Course: Internal Medicine' }))[0]).toBeVisible();
     expect(screen.getByRole('columnheader', { name: 'Course: Surgery' })).toBeVisible();
     expect(screen.getAllByText('Week 1')).toHaveLength(2);
     expect(screen.getByText('Week 2')).toBeVisible();
 
     const matrix = screen.getByRole('table', { name: 'Q1' });
-    expect(within(matrix).getAllByRole('columnheader').map(cell => cell.textContent)).toEqual(['Student', 'Course: Internal Medicine', 'Course: Surgery', '01/09Week 1', '08/09Week 2', '01/10Week 1']);
+    expect(within(matrix).getAllByRole('columnheader').map(cell => cell.textContent)).toEqual(['Student', 'Course: Internal Medicine', 'Course: Surgery', 'Course: Internal Medicine', '01/09Week 1', '01/10Week 1', '08/09Week 2']);
     const firstRow = within(matrix).getAllByRole('row')[2];
     expect(within(firstRow).getByRole('img', { name: 'Student 1' })).toHaveAttribute('src', 'https://example.test/1.jpg');
     expect(within(firstRow).getByRole('button', { name: 'Enlarge student photo' })).toHaveClass('rounded-full');
@@ -199,14 +199,14 @@ describe('AssessmentsMasterPage review', () => {
     expect(groupSelect.querySelector('option')?.textContent).toBe('المجموعة Q · السنة الرابعة · 2026/2027');
     expect(screen.getByRole('heading', { name: 'المجموعة الفرعية Q1' })).toBeVisible();
     expect(screen.getByRole('heading', { name: 'المجموعة الفرعية Q2' })).toBeVisible();
-    expect(await screen.findByRole('columnheader', { name: 'المساق: الباطني' })).toBeVisible();
+    expect((await screen.findAllByRole('columnheader', { name: 'المساق: الباطني' }))[0]).toBeVisible();
     expect(screen.getAllByText('الأسبوع 1')).toHaveLength(2);
     expect(screen.getByRole('table', { name: 'Q1' })).toHaveAttribute('dir', 'rtl');
     const matrix = screen.getByRole('table', { name: 'Q1' });
     expect(within(matrix).getByText('22010001')).toHaveClass('text-right');
     const subgroupTitle = screen.getByRole('heading', { name: 'المجموعة الفرعية Q1' });
     expect(within(subgroupTitle).getByText('Q1')).toHaveClass('text-2xl');
-    expect(screen.getByRole('columnheader', { name: 'المساق: الباطني' })).toHaveClass('text-[11px]', 'font-medium');
+    expect(screen.getAllByRole('columnheader', { name: 'المساق: الباطني' })[0]).toHaveClass('text-[11px]', 'font-medium');
     expect(screen.queryByRole('button', { name: 'إخفاء' })).not.toBeInTheDocument();
   });
 
@@ -326,7 +326,7 @@ describe('AssessmentsMasterPage review', () => {
     mockReview(response);
     renderWithProviders(<AssessmentsMasterPage />, { route: '/assessments' });
     const matrix = await screen.findByRole('table', { name: 'Q1' });
-    expect(within(matrix).getAllByRole('columnheader')).toHaveLength(4);
+    expect(within(matrix).getAllByRole('columnheader')).toHaveLength(5);
     expect(within(matrix).getByText('طالب 5')).toBeVisible();
     const navigation = screen.getByRole('group', { name: 'التنقل بين أسابيع التقييم' });
     const previous = within(navigation).getByRole('button', { name: 'الأسابيع السابقة' });
@@ -343,7 +343,7 @@ describe('AssessmentsMasterPage review', () => {
     const cells = within(firstStudent).getAllByRole('cell');
     expect(cells[0]).toHaveTextContent('9');
     expect(cells[1]).toHaveTextContent('7');
-    await userEvent.click(within(matrix).getByRole('button', { name: 'طالب 1 · الأسبوع 1 · Q1 · الجراحة' }));
+    await userEvent.click(within(matrix).getByRole('button', { name: 'طالب 1 · الأسبوع 2 · Q1 · الجراحة' }));
     expect(screen.getByText('7.0 / 10')).toBeVisible();
     await userEvent.keyboard('{Escape}');
     await userEvent.click(next);
@@ -356,9 +356,9 @@ describe('AssessmentsMasterPage review', () => {
 
     resize(1000);
     expect(screen.queryByRole('group', { name: 'التنقل بين أسابيع التقييم' })).not.toBeInTheDocument();
-    expect(within(matrix).getAllByRole('columnheader')).toHaveLength(10);
+    expect(within(matrix).getAllByRole('columnheader')).toHaveLength(14);
     resize(350);
-    expect(within(matrix).getAllByRole('columnheader')).toHaveLength(4);
+    expect(within(matrix).getAllByRole('columnheader')).toHaveLength(5);
     expect(screen.getByRole('group', { name: 'التنقل بين أسابيع التقييم' })).toBeVisible();
   });
 });

@@ -18,14 +18,16 @@ type Student = { id: number; university_number: string; full_name_ar: string; fu
 type ReviewSubgroup = { id: number; name: string; student_count: number; week_count: number; students: Student[] };
 type ReviewPeriod = { key:string; period:Named|null; startDate:string };
 type ReviewGroup = { clinical_periods?:ReviewPeriod[]; key: string; academic_year: Named | null; group_name: string; academic_level: string | null; student_count: number; subgroups: ReviewSubgroup[] };
-type ReviewAssessment = { id: number; status: string; score: string | number | null; max_score: string | number; notes: string | null; evaluator: Person | null };
+type ReviewAssessment = { id: number; status: string; score: string | number | null; max_score: string | number; notes: string | null; evaluator: Person | null; can_edit?: boolean; revision?: string };
 type ReviewAssignment = { id: number; supervisor: Person | null; training_site: Named | null; max_score: number; template_id: number | null };
-type ReviewStudent = { student: Student; supervisors: Person[]; assessment_assignments?: ReviewAssignment[]; assessments: ReviewAssessment[]; mini_osce?:{score:number|string;max_score:number|string}|null; ready: boolean };
-type ReviewWeek = { mini?: boolean; number: number; block_code?: string | null; start_date: string | null; end_date: string | null; student_count: number; ready_count: number; students: ReviewStudent[] };
+type ReviewStudent = { student: Student; supervisors: Person[]; can_enter?: boolean; assessment_assignments?: ReviewAssignment[]; assessments: ReviewAssessment[]; mini_entry?: MiniReviewRow; mini_osce?:{score:number|string;max_score:number|string}|null; ready: boolean };
+type ReviewWeek = { mini?: boolean; number: number; start_week?: number; block_code?: string | null; start_date: string | null; end_date: string | null; student_count: number; ready_count: number; students: ReviewStudent[] };
 type ReviewRotation = { id: number; course: Named | null; clinical_period: Named | null; weeks: ReviewWeek[] };
-type FinalOsceStudent = { student: Student; osce_score: string | number | null; grade_status: string | null; recorded_by: { id: number; name: string } | null };
+type FinalOsceStudent = { student: Student; osce_score: string | number | null; grade_status: string | null; recorded_by: { id: number; name: string } | null; mini_entry?: MiniReviewRow };
 type FinalOsceCourse = { course: Named; academic_year: Named | null; max_score: string | number; entry_mode: string; student_count: number; recorded_count: number; students: FinalOsceStudent[] };
-type MiniExam = { course: Named; academic_year: Named|null; mode: string; max_score: number|string; students: { student: Student; rotation_id: number; checkpoint_week?: number|null; supervisor: Person|null; score: number|string|null; max_score: number|string }[] };
+type MiniReviewRow = { student: Student; rotation_id: number; assignment_id?: number; mini_score_id?: number|null; can_edit?: boolean; can_enter?: boolean; revision?: string|null; checkpoint_week?: number|null; supervisor: Person|null; score: number|string|null; max_score: number|string };
+type MiniExam = { course: Named; academic_year: Named|null; mode: string; max_score: number|string; students: MiniReviewRow[] };
+type ReviewEntryPayload = { assignment_id: number; student_id: number; evaluation_week?: number; score: number; assessment_id?: number; revision?: string };
 type ReviewDetail = { subgroup_id: number; rotations: ReviewRotation[]; final_osce?: FinalOsceCourse[]; mini_osce?: MiniExam[] };
 
 const dateLabel = (value: string | null, ar: boolean) => value
@@ -132,7 +134,7 @@ function SubgroupSection({ subgroup, ar, mode, periodKey }: { subgroup: ReviewSu
     const extra: ReviewWeek[] = exams.map((exam, index) => {
       const rows = exam.students.filter(row => row.rotation_id === rotation.id);
       return { mini: true, number: 1000 + index, start_date: null, end_date: null, student_count: rows.length, ready_count: rows.filter(row => row.score !== null).length,
-        students: rows.map(row => ({ student: row.student, supervisors: row.supervisor ? [row.supervisor] : [], ready: row.score !== null, assessments: row.score === null ? [] : [{ id: -row.student.id, status: 'submitted', score: row.score, max_score: row.max_score, notes: null, evaluator: row.supervisor }] })) };
+        students: rows.map(row => ({ student: row.student, supervisors: row.supervisor ? [row.supervisor] : [], mini_entry: row, ready: row.score !== null, assessments: row.score === null ? [] : [{ id: -row.student.id, status: 'submitted', score: row.score, max_score: row.max_score, notes: null, evaluator: row.supervisor }] })) };
     });
     return { ...rotation, weeks: [...rotation.weeks, ...extra] };
   });
@@ -140,7 +142,7 @@ function SubgroupSection({ subgroup, ar, mode, periodKey }: { subgroup: ReviewSu
     const rows = exam.students.filter(row => row.checkpoint_week === checkpoint);
     if (!rows.length) return null;
     return { course: { ...exam.course, id: exam.course.id * 100 + checkpoint, name_ar: `ميني أوسكي الأسبوع ${checkpoint} — ${courseName(exam.course, true)}`, name_en: `Week ${checkpoint} Mini OSCE — ${courseName(exam.course, false)}` }, academic_year: exam.academic_year, max_score: exam.max_score, entry_mode: 'supervisor', student_count: rows.length, recorded_count: rows.filter(row => row.score !== null).length,
-      students: rows.map(row => ({ student: row.student, osce_score: row.score, grade_status: null, recorded_by: row.supervisor ? { id: row.supervisor.id, name: personName(row.supervisor, ar) } : null })) } as FinalOsceCourse;
+      students: rows.map(row => ({ student: row.student, osce_score: row.score, grade_status: null, mini_entry: row, recorded_by: row.supervisor ? { id: row.supervisor.id, name: personName(row.supervisor, ar) } : null })) } as FinalOsceCourse;
   }).filter((course): course is FinalOsceCourse => course !== null));
   return <article ref={section} className="overflow-hidden rounded-xl border border-slate-200 bg-white">
     <header className="border-b border-slate-200 px-4 py-4 sm:px-5">
@@ -175,12 +177,12 @@ function FinalOsceReview({ courses, ar }: { courses: FinalOsceCourse[]; ar: bool
         <div className="min-w-0"><h3 className="break-words text-sm font-black text-slate-900">{courseName(course.course, ar)}</h3><p className="mt-1 text-[11px] text-slate-500">{course.course.code} · {course.academic_year?.code ?? '—'} · {tr('الإدخال:', 'Entry:')} {entryModeLabel(course.entry_mode)}</p></div>
         <span className="rounded-lg bg-teal-50 px-2.5 py-1.5 text-[11px] font-bold text-teal-800">{course.recorded_count}/{course.student_count} {tr('علامة مُدخلة', 'recorded')}</span>
       </header>
-      <div className="divide-y divide-slate-100">{course.students.map(row => <div key={row.student.id} className="flex min-w-0 items-center gap-3 px-3 py-3 sm:px-4">
+      <div className="divide-y divide-slate-100">{course.students.map(row => <div key={`${row.student.id}:${row.mini_entry?.assignment_id ?? ''}`} className="flex min-w-0 items-center gap-3 px-3 py-3 sm:px-4">
         <ProfilePhotoLightbox photoUrl={row.student.photo_url} name={studentName(row.student, ar)} subtitle={row.student.university_number} enlargeLabel={tr('تكبير صورة الطالب', 'Enlarge student photo')} size="sm" shape="circle" />
         <div className="min-w-0 flex-1"><p className="break-words text-xs font-bold text-slate-900">{studentName(row.student, ar)}</p><p dir="ltr" className={`mt-0.5 font-mono text-[10px] text-slate-500 ${ar ? 'text-right' : 'text-left'}`}>{row.student.university_number}</p>
-          {row.osce_score !== null && <p className="mt-1 text-[10px] text-slate-500">{row.recorded_by ? `${tr('سجّلها:', 'Recorded by:')} ${row.recorded_by.name} · ` : ''}{row.grade_status ? `${tr('حالة الكشف:', 'Grade sheet:')} ${statusLabel(row.grade_status, ar)}` : ''}</p>}
+          {row.osce_score !== null && <p className="mt-1 text-[10px] text-slate-500">{row.recorded_by ? `${row.mini_entry ? tr('المشرف:', 'Supervisor:') : tr('سجّلها:', 'Recorded by:')} ${row.recorded_by.name}${row.grade_status ? ' · ' : ''}` : ''}{row.grade_status ? `${tr('حالة الكشف:', 'Grade sheet:')} ${statusLabel(row.grade_status, ar)}` : ''}</p>}
         </div>
-        <div className="shrink-0 text-end"><p dir="ltr" className={`text-sm font-black tabular-nums ${row.osce_score === null ? 'text-slate-400' : 'text-teal-800'}`}>{row.osce_score === null ? '—' : Number(row.osce_score).toString()} / {Number(course.max_score).toString()}</p><p className="mt-0.5 text-[10px] font-bold text-slate-500">{row.osce_score === null ? tr('بانتظار الإدخال', 'Not recorded') : tr('مُدخلة', 'Recorded')}</p></div>
+        {row.mini_entry ? <MiniOsceScore row={row.mini_entry} ar={ar} title={courseName(course.course, ar)} /> : <div className="shrink-0 text-end"><p dir="ltr" className={`text-sm font-black tabular-nums ${row.osce_score === null ? 'text-slate-400' : 'text-teal-800'}`}>{row.osce_score === null ? '—' : Number(row.osce_score).toString()} / {Number(course.max_score).toString()}</p><p className="mt-0.5 text-[10px] font-bold text-slate-500">{row.osce_score === null ? tr('بانتظار الإدخال', 'Not recorded') : tr('مُدخلة', 'Recorded')}</p></div>}
       </div>)}</div>
     </section>)}
   </div>;
@@ -195,7 +197,7 @@ function AssessmentWeekTable({ students, rotations, ar, label, periodKey }: { st
   const [startIndex, setStartIndex] = useState(0);
   const [selection, setSelection] = useState<{ row: ReviewStudent; week: ReviewWeek; rotation: ReviewRotation } | null>(null);
   const saveAssessment = useMutation({
-    mutationFn: (payload: { assignment_id: number; student_id: number; evaluation_week?: number; score: number }) =>
+    mutationFn: (payload: ReviewEntryPayload) =>
       apiFetch('/clinical-assessments/review-entry', { method: 'POST', body: payload }),
     onSuccess: async () => {
       await queryClient.invalidateQueries({ queryKey: ['clinical-assessment-review-subgroup'] });
@@ -226,14 +228,25 @@ function AssessmentWeekTable({ students, rotations, ar, label, periodKey }: { st
   useEffect(() => { setStartIndex(0); setSelection(null); }, [periodKey]);
 
   const assignedRotations = rotations.filter(rotation => rotation.weeks.length > 0 && (rotation.clinical_period ? `period:${rotation.clinical_period.id}` : 'period:none') === periodKey);
-  const columns = assignedRotations.flatMap(rotation => [...rotation.weeks].sort((a, b) => a.number - b.number).map(week => ({ rotation, week })));
+  const columns = assignedRotations.flatMap(rotation => rotation.weeks.map(week => ({ rotation, week }))).sort((a, b) => {
+    if (Boolean(a.week.mini) !== Boolean(b.week.mini)) return a.week.mini ? 1 : -1;
+    const first = a.week.start_week ?? (a.week.number > 0 ? a.week.number : 0);
+    const second = b.week.start_week ?? (b.week.number > 0 ? b.week.number : 0);
+    return first - second || (a.week.start_date ?? '').localeCompare(b.week.start_date ?? '') || a.rotation.id - b.rotation.id;
+  });
   const roster = [...new Map([...students, ...columns.flatMap(({ week }) => week.students.map(row => row.student))].map(student => [student.id, student])).values()];
   const studentWidth = width < 640 ? Math.min(176, Math.round(width * 0.46)) : 216;
   const capacity = Math.max(1, Math.floor((width - studentWidth) / (width < 640 ? 72 : 62)));
   const maxStart = Math.max(0, (Math.ceil(columns.length / capacity) - 1) * capacity);
   const pageStart = Math.min(Math.floor(startIndex / capacity) * capacity, maxStart);
   const visibleColumns = columns.slice(pageStart, pageStart + capacity);
-  const visibleRotations = assignedRotations.map(rotation => ({ rotation, count: visibleColumns.filter(column => column.rotation.id === rotation.id).length })).filter(item => item.count > 0);
+  // Header spans must follow contiguous columns after sorting across courses.
+  const visibleRotations: {rotation: ReviewRotation; count: number; key: string}[] = [];
+  visibleColumns.forEach(({rotation}, index) => {
+    const previous = visibleRotations.at(-1);
+    if (previous?.rotation.id === rotation.id) previous.count++;
+    else visibleRotations.push({rotation, count:1, key:`${rotation.id}:${index}`});
+  });
   const paged = columns.length > capacity;
   const studentColumn = 'sticky start-0 z-10 border-e border-slate-200 bg-white px-2 py-3 text-start sm:px-3';
   const PreviousIcon = ar ? ChevronRight : ChevronLeft;
@@ -251,7 +264,7 @@ function AssessmentWeekTable({ students, rotations, ar, label, periodKey }: { st
         <colgroup><col style={visibleColumns.length ? { width: studentWidth } : undefined} />{visibleColumns.map(({ rotation, week }) => <col key={`${rotation.id}-${week.number}`} />)}</colgroup>
         <thead><tr>
           <th scope="col" rowSpan={columns.length ? 2 : 1} className={`${studentColumn} !bg-slate-50 text-slate-700`}>{t('assessments.matrix.student')}</th>
-          {visibleRotations.map(({ rotation, count }) => <th key={rotation.id} scope="colgroup" colSpan={count} className="break-words border-e border-slate-200 bg-slate-50/60 px-1 py-2 text-center text-[11px] font-medium text-slate-500 last:border-e-0">
+          {visibleRotations.map(({ rotation, count, key }) => <th key={key} scope="colgroup" colSpan={count} className="break-words border-e border-slate-200 bg-slate-50/60 px-1 py-2 text-center text-[11px] font-medium text-slate-500 last:border-e-0">
             {t('assessments.matrix.course')} {courseName(rotation.course, ar)}{rotation.clinical_period && <span className="hidden sm:inline"> · {courseName(rotation.clinical_period, ar)}</span>}
           </th>)}
         </tr>{columns.length > 0 && <tr>{visibleColumns.map(({ rotation, week }) => <th key={`${rotation.id}-${week.number}`} scope="col" className="border-e border-t border-slate-200 bg-teal-50/50 px-1 py-2.5 text-center last:border-e-0">
@@ -282,7 +295,8 @@ function AssessmentWeekTable({ students, rotations, ar, label, periodKey }: { st
     <Modal isOpen={Boolean(selection)} onClose={() => setSelection(null)} title={`${selection ? slotLabel(selection.week, ar) : ''} · ${label}${selection ? ` · ${courseName(selection.rotation.course, ar)}` : ''}`} backdropTone="light">
       {selection && <>
         <StudentAssessmentRow row={selection.row} ar={ar} />
-        {can('assessment.review') && !selection.week.mini && !selection.row.assessments.some(assessment => ['submitted', 'approved'].includes(assessment.status)) && <ReviewAssessmentForm
+        {selection.week.mini && selection.row.mini_entry && <MiniOsceForm row={selection.row.mini_entry} ar={ar} onSaved={() => setSelection(null)} />}
+        {can('assessment.review') && selection.row.can_enter !== false && !selection.week.mini && (!selection.row.assessments.length || selection.row.assessments.some(assessment => assessment.can_edit)) && <ReviewAssessmentForm
           key={`${selection.row.student.id}:${selection.rotation.id}:${selection.week.number}`}
           row={selection.row}
           week={selection.week}
@@ -302,31 +316,72 @@ function ReviewAssessmentForm({ row, week, ar, loading, error, onSubmit }: {
   ar: boolean;
   loading: boolean;
   error: string | null;
-  onSubmit: (payload: { assignment_id: number; student_id: number; evaluation_week?: number; score: number }) => void;
+  onSubmit: (payload: ReviewEntryPayload) => void;
 }) {
   const tr = (arabic: string, english: string) => ar ? arabic : english;
-  const assignments = row.assessment_assignments ?? [];
+  const editable = row.assessments.find(item => item.can_edit);
+  const assignments = (row.assessment_assignments ?? []).filter(item => !editable || item.supervisor?.id === editable.evaluator?.id);
   const [assignmentId, setAssignmentId] = useState(String(assignments[0]?.id ?? ''));
-  const [score, setScore] = useState('');
+  const [score, setScore] = useState(editable?.score === null || editable?.score === undefined ? '' : String(Number(editable.score)));
   const assignment = assignments.find(item => String(item.id) === assignmentId) ?? assignments[0];
   const prior = row.assessments.find(item => ['draft', 'returned'].includes(item.status) && item.evaluator?.id === assignment?.supervisor?.id);
-  const maxScore = Number(prior?.max_score ?? assignment?.max_score ?? 0);
+  const maxScore = Number(editable?.max_score ?? prior?.max_score ?? assignment?.max_score ?? 0);
 
   if (!assignments.length) return <p className="border-t border-slate-200 px-4 py-3 text-xs text-amber-800">{tr('لا يوجد تكليف حالي يحدد المشرف لهذا الطالب.', 'No current assignment identifies the supervisor for this student.')}</p>;
 
   return <form className="space-y-3 border-t border-slate-200 bg-slate-50 px-4 py-4" onSubmit={event => {
     event.preventDefault();
     if (!assignment || maxScore <= 0) return;
-    onSubmit({ assignment_id: assignment.id, student_id: row.student.id, ...(week.number > 0 ? { evaluation_week: week.number } : {}), score: Number(score) });
+    onSubmit({ assignment_id: assignment.id, student_id: row.student.id, ...(week.number > 0 ? { evaluation_week: week.number } : {}), score: Number(score), ...(editable ? {assessment_id:editable.id,revision:editable.revision} : {}) });
   }}>
-    <h6 className="text-xs font-black text-slate-800">{tr('إدخال تقييم باسم المشرف السريري', 'Enter assessment for clinical supervisor')}</h6>
+    <h6 className="text-xs font-black text-slate-800">{editable ? tr('تعديل التقييم الذي أدخلته', 'Edit your assessment') : tr('إدخال تقييم باسم المشرف السريري', 'Enter assessment for clinical supervisor')}</h6>
     {assignments.length > 1 && <label className="block space-y-1 text-[11px] font-bold text-slate-600">{tr('المشرف المكلّف', 'Assigned supervisor')}<select value={assignmentId} onChange={event => setAssignmentId(event.target.value)} className="h-10 w-full rounded-lg border border-slate-200 bg-white px-3 text-xs text-slate-900">{assignments.map(item => <option key={item.id} value={item.id}>{item.supervisor ? personName(item.supervisor, ar) : '—'}{item.training_site ? ` · ${courseName(item.training_site, ar)}` : ''}</option>)}</select></label>}
     {assignment && <p className="text-[11px] text-slate-600">{tr('سيُسجّل باسم:', 'Recorded for:')} <b className="text-slate-800">{personName(assignment.supervisor, ar)}</b></p>}
     {maxScore <= 0 ? <p className="text-xs text-amber-800">{tr('لا يوجد نموذج تقييم معتمد لهذا المساق والدفعة.', 'No active assessment template is configured for this course and cohort.')}</p> : <>
       <label className="block space-y-1 text-[11px] font-bold text-slate-600">{tr('العلامة', 'Score')}<span dir="ltr" className="ms-1 text-slate-400">/ {maxScore}</span><input type="number" required min="0" max={maxScore} step="0.01" value={score} onChange={event => setScore(event.target.value)} className="h-10 w-full rounded-lg border border-slate-200 bg-white px-3 text-sm font-bold text-slate-900" /></label>
     </>}
     {error && <p role="alert" className="text-xs font-bold text-red-700">{error}</p>}
-    <button type="submit" disabled={loading || maxScore <= 0 || !score} className="min-h-10 rounded-lg bg-teal-700 px-4 text-xs font-bold text-white disabled:cursor-not-allowed disabled:opacity-50">{loading ? tr('جارٍ الحفظ…', 'Saving…') : tr('حفظ وإرسال التقييم', 'Save and submit assessment')}</button>
+    <button type="submit" disabled={loading || maxScore <= 0 || !score} className="min-h-10 rounded-lg bg-teal-700 px-4 text-xs font-bold text-white disabled:cursor-not-allowed disabled:opacity-50">{loading ? tr('جارٍ الحفظ…', 'Saving…') : editable ? tr('حفظ التعديل', 'Save changes') : tr('حفظ وإرسال التقييم', 'Save and submit assessment')}</button>
+  </form>;
+}
+
+function MiniOsceScore({row, ar, title}: {row: MiniReviewRow; ar: boolean; title: string}) {
+  const {can} = useAuth();
+  const [open, setOpen] = useState(false);
+  const value = `${row.score === null ? '—' : Number(row.score)} / ${Number(row.max_score)}`;
+  const editable = can('assessment.review') && row.can_enter !== false && row.assignment_id && (row.score === null || row.can_edit);
+  if (!editable) return <span dir="ltr" className="shrink-0 text-sm font-black tabular-nums text-slate-700">{value}</span>;
+  return <>
+    <button type="button" aria-label={`${studentName(row.student, ar)} · ${title}`} onClick={() => setOpen(true)} className="min-h-11 min-w-16 shrink-0 rounded-lg border border-teal-100 bg-teal-50 px-3 text-sm font-black tabular-nums text-teal-800 hover:bg-teal-100"><span dir="ltr">{value}</span></button>
+    <Modal isOpen={open} onClose={() => setOpen(false)} title={title} backdropTone="light">
+      <p className="px-4 py-3 text-sm font-bold text-slate-900">{studentName(row.student, ar)}</p>
+      <MiniOsceForm row={row} ar={ar} onSaved={() => setOpen(false)} />
+    </Modal>
+  </>;
+}
+
+function MiniOsceForm({row, ar, onSaved}: {row: MiniReviewRow; ar: boolean; onSaved: () => void}) {
+  const {can} = useAuth();
+  const queryClient = useQueryClient();
+  const [score, setScore] = useState(row.score === null ? '' : String(Number(row.score)));
+  const tr = (arabic: string, english: string) => ar ? arabic : english;
+  const save = useMutation({
+    mutationFn: () => apiFetch('/clinical-assessments/review-mini-osce', {method:'POST',body:{
+      assignment_id:row.assignment_id,student_id:row.student.id,score:Number(score),
+      ...(row.mini_score_id ? {mini_score_id:row.mini_score_id,revision:row.revision} : {}),
+    }}),
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({queryKey:['clinical-assessment-review-subgroup']});
+      onSaved();
+    },
+  });
+  if (!can('assessment.review') || row.can_enter === false || !row.assignment_id || (row.score !== null && !row.can_edit)) return null;
+  return <form className="space-y-3 border-t border-slate-200 bg-slate-50 px-4 py-4" onSubmit={event => {event.preventDefault();save.mutate();}}>
+    <h6 className="text-xs font-black text-slate-800">{row.score === null ? tr('إدخال الميني أوسكي', 'Enter Mini OSCE') : tr('تعديل الميني أوسكي الذي أدخلته', 'Edit your Mini OSCE')}</h6>
+    <p className="text-[11px] text-slate-600">{tr('سيُسجّل باسم:', 'Recorded for:')} <b>{personName(row.supervisor, ar)}</b></p>
+    <label className="block space-y-1 text-xs font-bold text-slate-600">{tr('العلامة', 'Score')}<span dir="ltr" className="ms-1 text-slate-400">/ {Number(row.max_score)}</span><input type="number" min="0" max={Number(row.max_score)} step="0.01" required value={score} onChange={event => setScore(event.target.value)} className="h-11 w-full rounded-lg border border-slate-200 bg-white px-3 text-base font-bold text-slate-900" /></label>
+    {save.error && <p role="alert" className="text-xs font-bold text-red-700">{save.error instanceof Error ? save.error.message : tr('تعذر الحفظ.', 'Unable to save.')}</p>}
+    <button type="submit" disabled={save.isPending || !score || Number(row.max_score) <= 0} className="min-h-10 rounded-lg bg-teal-700 px-4 text-xs font-bold text-white disabled:opacity-50">{save.isPending ? tr('جارٍ الحفظ…', 'Saving…') : row.score === null ? tr('حفظ وإرسال التقييم', 'Save and submit assessment') : tr('حفظ التعديل', 'Save changes')}</button>
   </form>;
 }
 

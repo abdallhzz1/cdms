@@ -143,6 +143,19 @@ class ClinicalAssessmentReviewController extends Controller
             ->unique('id')->sortBy('university_number')->values();
 
         $continuity = app(ClinicalAssessmentContinuity::class);
+        $entryPolicy = app(\App\Services\ClinicalReviewEntry::class);
+        $userId = (int) $request->user()->id;
+        $closedGradeKeys = GradeEntry::query()->whereIn('status', ['submitted', 'approved', 'published', 'locked'])
+            ->whereHas('enrollment', fn ($q) => $q->whereIn('student_id', $assignments->pluck('student_id')->unique())
+                ->whereIn('course_id', $assignments->pluck('rotationBlock.rotation.course_id')->unique())
+                ->whereIn('academic_year_id', $assignments->pluck('rotationBlock.rotation.academic_year_id')->unique()))
+            ->with('enrollment:id,student_id,course_id,academic_year_id')->get()->mapWithKeys(fn ($entry) => [
+                $entry->enrollment->student_id.':'.$entry->enrollment->course_id.':'.$entry->enrollment->academic_year_id => true,
+            ]);
+        foreach ($assignments as $assignment) {
+            $rotation = $assignment->rotationBlock->rotation;
+            $assignment->setAttribute('review_grade_closed', $closedGradeKeys->has($assignment->student_id.':'.$rotation->course_id.':'.$rotation->academic_year_id));
+        }
         $assessments = $continuity->forAssignments($assignments)
             ->where(fn ($query) => $query->whereNotNull('evaluation_week')->orWhere('assessment_kind', 'period'))
             ->with(['evaluator:id,full_name_ar,full_name_en', 'clinicalAssignment:id,rotation_block_id', 'clinicalAssignment.rotationBlock:id,rotation_id', 'session:id,rotation_block_id', 'session.rotationBlock:id,rotation_id'])
@@ -210,10 +223,10 @@ class ClinicalAssessmentReviewController extends Controller
         ]))->values();
 
         $rotations = $assignments->groupBy(fn (StudentClinicalAssignment $assignment) => (string) $assignment->rotationBlock?->rotation_id)
-            ->map(function (Collection $rotationAssignments) use ($assessments, $miniScores) {
+            ->map(function (Collection $rotationAssignments) use ($assessments, $miniScores, $entryPolicy, $userId) {
                 $rotation = $rotationAssignments->first()?->rotationBlock?->rotation;
                 $breaks = $rotationAssignments->first()?->distributionVersion?->breaks ?? [];
-                $weeks = $this->weekNumbers($rotationAssignments)->map(function (int $number) use ($rotationAssignments, $assessments, $rotation, $miniScores, $breaks) {
+                $weeks = $this->weekNumbers($rotationAssignments)->map(function (int $number) use ($rotationAssignments, $assessments, $rotation, $miniScores, $breaks, $entryPolicy, $userId) {
                     $period = $number < 0 ? app(ClinicalAssessmentPeriods::class)->groups($rotationAssignments, false)
                         ->first(fn (array $item) => $item['primary_block_id'] === -$number) : null;
                     $active = $rotationAssignments->filter(fn (StudentClinicalAssignment $assignment) => $number < 0
@@ -235,7 +248,7 @@ class ClinicalAssessmentReviewController extends Controller
                                 && $assessment->week_start->toDateString() <= $periodEnd
                                 && $assessment->week_end->toDateString() >= $periodStart)));
                     $students = $active->unique('student_id')->sortBy(fn (StudentClinicalAssignment $assignment) => $assignment->student?->university_number ?? '')
-                        ->map(function (StudentClinicalAssignment $assignment) use ($active, $weekAssessments, $miniScores, $rotation, $period, $number) {
+                        ->map(function (StudentClinicalAssignment $assignment) use ($active, $weekAssessments, $miniScores, $rotation, $period, $number, $entryPolicy, $userId) {
                             $studentAssignments = $active->where('student_id', $assignment->student_id);
                             $records = $weekAssessments->where('student_id', $assignment->student_id)->map(fn (ClinicalAssessment $assessment) => [
                                 'id' => $assessment->id,
@@ -245,6 +258,8 @@ class ClinicalAssessmentReviewController extends Controller
                                 'notes' => $assessment->notes,
                                 'submitted_at' => $assessment->submitted_at,
                                 'evaluator' => $assessment->evaluator,
+                                'can_edit' => ! $assignment->review_grade_closed && $entryPolicy->canEdit($assessment, $userId),
+                                'revision' => $entryPolicy->revision($assessment),
                             ])->values();
 
                             $assessmentAssignments = $studentAssignments->map(function (StudentClinicalAssignment $studentAssignment) {
@@ -262,6 +277,7 @@ class ClinicalAssessmentReviewController extends Controller
 
                             return [
                                 'student' => $assignment->student,
+                                'can_enter' => ! $assignment->review_grade_closed,
                                 'supervisors' => $studentAssignments->pluck('supervisor')->filter()->unique('id')->values(),
                                 'training_sites' => $studentAssignments->pluck('trainingSite')->filter()->unique('id')->values(),
                                 'assessment_assignments' => $assessmentAssignments,
@@ -281,6 +297,7 @@ class ClinicalAssessmentReviewController extends Controller
 
                     return [
                         'number' => $number,
+                        'start_week' => $rangeStartWeek,
                         'block_code' => $period && $period['block_ids']->count() > 1
                             ? 'W'.$period['start_week'].'–W'.$period['end_week'] : $periodBlock?->block_code,
                         'start_date' => $start?->toDateString(),
@@ -302,7 +319,7 @@ class ClinicalAssessmentReviewController extends Controller
             })->sortBy(fn (array $rotation) => (string) ($rotation['start_date'] ?? ''))->values();
 
         $miniExams = $assignments->groupBy(fn ($a) => $a->rotationBlock->rotation->course_id.':'.$a->rotationBlock->rotation->academic_year_id)
-            ->map(function ($items) {
+            ->map(function ($items) use ($entryPolicy, $userId, $closedGradeKeys) {
                 $rotation = $items->first()->rotationBlock->rotation;
                 $component = $rotation->course?->assessmentComponents?->firstWhere('code', 'clinical');
                 if (! in_array($component?->mini_osce_mode, ['weekly_average', 'direct'], true) || (float) $component->mini_osce_max_score <= 0) {
@@ -318,12 +335,19 @@ class ClinicalAssessmentReviewController extends Controller
                     'academic_year' => $rotation->academicYear?->only(['id', 'code']),
                     'mode' => $component->mini_osce_mode,
                     'max_score' => $component->mini_osce_max_score,
-                    'students' => $selected->map(function ($a) use ($scores, $component) {
+                    'students' => $selected->map(function ($a) use ($scores, $component, $entryPolicy, $userId, $closedGradeKeys) {
                         $score = $scores->get($a->student_id, collect())->first(fn ($row) => (int) $row->rotation_block_id === (int) $a->rotation_block_id && (int) $row->distribution_version_id === (int) $a->distribution_version_id);
+                        $rotation = $a->rotationBlock->rotation;
+                        $closed = $closedGradeKeys->has($a->student_id.':'.$rotation->course_id.':'.$rotation->academic_year_id);
 
                         return [
                             'student' => $a->student->only(['id', 'university_number', 'full_name_ar', 'full_name_en', 'photo_url']),
                             'rotation_id' => $a->rotationBlock->rotation_id,
+                            'assignment_id' => (int) $a->id,
+                            'mini_score_id' => $score?->id,
+                            'can_edit' => ! $closed && $score && $entryPolicy->canEdit($score, $userId),
+                            'can_enter' => ! $closed,
+                            'revision' => $score ? $entryPolicy->revision($score) : null,
                             'checkpoint_week' => $component->mini_osce_mode === 'direct' && (int) $a->rotationBlock->to_week <= 6 ? 6 : ($component->mini_osce_mode === 'direct' ? 12 : null),
                             'supervisor' => $a->supervisor?->only(['id', 'full_name_ar', 'full_name_en']),
                             'score' => $score?->score,
