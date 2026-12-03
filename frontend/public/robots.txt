@@ -1,0 +1,17 @@
+# Search engines must not index the management system.
+User-agent: *
+Disallow: /
+
+# Link previews only read the public SPA shell and branding files.
+User-agent: facebookexternalhit
+User-agent: Facebot
+User-agent: WhatsApp
+User-agent: Twitterbot
+User-agent: LinkedInBot
+User-agent: TelegramBot
+User-agent: Slackbot-LinkExpanding
+User-agent: Discordbot
+Allow: /
+Disallow: /api/
+Disallow: /sanctum/
+Disallow: /storage/

@@ -6,8 +6,9 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "npm run build:container && node -e \"const fs=require('fs'); for (const p of ['../assets','../index.html','../favicon.svg','../templates']) fs.rmSync(p,{recursive:true,force:true}); fs.cpSync('dist','..',{recursive:true});\"",
-    "build:container": "tsc -b && vite build",
+    "build": "npm run build:container && node -e \"const fs=require('fs'); for (const p of ['../assets','../index.html','../favicon.svg','../favicon.ico','../apple-touch-icon.png','../site.webmanifest','../robots.txt','../templates']) fs.rmSync(p,{recursive:true,force:true}); fs.cpSync('dist','..',{recursive:true});\" && npm run check:branding -- --production",
+    "build:container": "tsc -b && vite build && npm run check:branding -- --dist",
+    "check:branding": "node scripts/check-branding.mjs",
     "preview": "vite preview",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
