@@ -1,0 +1,136 @@
+.distribution-workspace .distribution-page-header {
+  flex-direction: row;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 0;
+}
+
+.distribution-page-header > :first-child { flex: 1; }
+.distribution-page-header > :last-child { width: auto; flex-shrink: 0; }
+.distribution-page-header h1 { font-size: 16px; line-height: 1.6; }
+.distribution-page-header p { display: none; }
+.distribution-workspace > :not(:first-child) { margin-top: 12px; }
+.distribution-workspace .distribution-desktop-shortcuts { display: none; }
+
+.distribution-shortcuts { position: relative; }
+.distribution-shortcuts summary {
+  display: grid;
+  width: 36px;
+  height: 36px;
+  place-items: center;
+  list-style: none;
+  cursor: pointer;
+  border: 1px solid #dbe4ed;
+  border-radius: 10px;
+  background: white;
+  color: #115e59;
+}
+.distribution-shortcuts summary::-webkit-details-marker { display: none; }
+.distribution-shortcuts summary:focus-visible,
+.distribution-tools-toggle:focus-visible {
+  outline: 2px solid #0d9488;
+  outline-offset: 2px;
+}
+.distribution-shortcut-menu {
+  position: absolute;
+  inset-inline-end: 0;
+  top: calc(100% + 6px);
+  z-index: 30;
+  display: grid;
+  gap: 6px;
+  width: 230px;
+  max-width: calc(100vw - 40px);
+  padding: 8px;
+  border: 1px solid #e2e8f0;
+  border-radius: 12px;
+  background: white;
+  box-shadow: 0 8px 24px rgb(15 23 42 / 12%);
+}
+.distribution-shortcut-menu a { min-height: 38px; display: flex; align-items: center; }
+
+.distribution-workspace .distribution-context { padding: 10px; }
+.distribution-workspace .distribution-context-grid {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 8px;
+  align-items: stretch;
+}
+.distribution-workspace .distribution-context-toggle { display: flex; order: 0; padding: 6px 8px; }
+.distribution-cohort-field { order: 1; display: flex; flex-direction: column; justify-content: center; }
+.distribution-context-fields { display: none; grid-column: 1 / -1; order: 2; gap: 8px; }
+.distribution-context-fields[data-expanded="true"] { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.distribution-course-field { grid-column: 1 / -1; order: 3; }
+.distribution-cohort-field > span:first-child,
+.distribution-course-field > span:first-child {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+.distribution-context select,
+.distribution-create-grid input {
+  width: 100%;
+  min-width: 0;
+  min-height: 42px;
+  padding: 8px;
+  font-size: 16px;
+  font-weight: 500;
+  text-overflow: ellipsis;
+}
+.distribution-create-grid { grid-template-columns: minmax(0, 1fr) auto; align-items: end; gap: 10px; }
+.distribution-create-grid input { appearance: none; }
+.distribution-create-grid > button { grid-column: 1 / -1; width: 100%; min-height: 42px; }
+.distribution-duration { display: flex; align-items: center; justify-content: center; gap: 5px; min-height: 42px; padding: 6px; color: #475569; font-size: 12px; white-space: nowrap; }
+.distribution-workspace .distribution-schedule-header { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; }
+.distribution-schedule-header > :first-child { display: contents; }
+.distribution-schedule-header > :first-child > div { grid-column: 1 / -1; gap: 6px; }
+.distribution-schedule-header h2 { flex: 1; font-size: 14px; line-height: 1.7; }
+.distribution-schedule-header > :first-child > div > svg { width: 16px; height: 16px; }
+.distribution-schedule-header > :first-child > p { margin-top: 0; font-size: 10px; line-height: 1.7; }
+.distribution-workspace .distribution-tools-toggle { display: flex; align-items: center; justify-content: center; gap: 5px; min-height: 36px; padding: 6px 8px; border: 1px solid #e2e8f0; border-radius: 9px; background: white; color: #115e59; font-size: 11px; font-weight: 700; }
+.distribution-workspace .distribution-schedule-actions { display: none; width: 100%; grid-column: 1 / -1; }
+.distribution-workspace .distribution-schedule-actions[data-expanded="true"] { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); padding-top: 10px; border-top: 1px solid #f1f5f9; }
+.distribution-workspace .distribution-week-picker,
+.distribution-workspace .distribution-week-cards { display: block; }
+.distribution-week-picker select { font-size: 16px; }
+.distribution-workspace .distribution-desktop-grid { display: none; }
+.distribution-week-cards > div > header { padding-block: 9px; }
+.distribution-week-cards article { padding: 10px; }
+
+@media (min-width: 1024px) {
+  .distribution-workspace .distribution-page-header { gap: 16px; margin-bottom: 28px; }
+  .distribution-page-header h1 { font-size: 24px; line-height: 1.25; }
+  .distribution-page-header p { display: block; }
+  .distribution-page-header > :last-child { max-width: 50%; }
+  .distribution-workspace .distribution-shortcuts,
+  .distribution-workspace .distribution-context-toggle,
+  .distribution-workspace .distribution-tools-toggle,
+  .distribution-workspace .distribution-week-picker,
+  .distribution-workspace .distribution-week-cards { display: none; }
+  .distribution-workspace .distribution-desktop-shortcuts { display: flex; justify-content: flex-end; }
+  .distribution-workspace > :not(:first-child) { margin-top: 20px; }
+  .distribution-workspace .distribution-context { padding: 16px; }
+  .distribution-workspace .distribution-context-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+  .distribution-context-fields,
+  .distribution-context-fields[data-expanded="true"] { display: contents; }
+  .distribution-cohort-field, .distribution-course-field { order: initial; display: block; grid-column: auto; }
+  .distribution-cohort-field > span:first-child,
+  .distribution-course-field > span:first-child { position: static; width: auto; height: auto; margin: 0 0 6px; overflow: visible; clip-path: none; white-space: normal; }
+  .distribution-context select, .distribution-create-grid input { font-size: 14px; font-weight: 700; padding: 10px 12px; }
+  .distribution-workspace .distribution-create-grid { grid-template-columns: minmax(0, 1fr) auto auto; }
+  .distribution-create-grid > button { grid-column: auto; width: auto; }
+  .distribution-workspace .distribution-schedule-actions,
+  .distribution-workspace .distribution-schedule-actions[data-expanded="true"] { display: flex; width: auto; flex-wrap: wrap; padding-top: 0; border-top: 0; }
+  .distribution-workspace .distribution-schedule-header { grid-template-columns: minmax(0, 1fr); gap: 12px; }
+  .distribution-schedule-header > :first-child { display: block; }
+  .distribution-schedule-header h2 { flex: initial; font-size: 16px; }
+  .distribution-schedule-header > :first-child > p { margin-top: 4px; font-size: 12px; }
+  .distribution-workspace .distribution-desktop-grid { display: block; }
+}
+
+@media (min-width: 1280px) {
+  .distribution-workspace .distribution-context-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+}

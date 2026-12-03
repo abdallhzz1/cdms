@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { renderWithProviders } from '@/test/renderWithProviders';
 import { DistributionPage } from './DistributionPage';
@@ -40,6 +40,7 @@ describe('clinical distribution phone workspace', () => {
 
     renderWithProviders(<DistributionPage />, { route: '/distribution' });
     const mobile = await screen.findByRole('region', { name: 'Mobile weekly distribution' });
+    expect(screen.queryByRole('button', {name:'Schedule tools'})).not.toBeInTheDocument();
     expect(within(mobile).getByText('Ahli Hospital')).toBeVisible();
     expect(within(mobile).getByText('Dr Ahmad')).toBeVisible();
     expect(within(mobile).getByText('Dr Ahmad: Sat')).toBeVisible();
@@ -78,6 +79,11 @@ describe('clinical distribution phone workspace', () => {
     });
     renderWithProviders(<DistributionPage/>,{route:'/distribution'});
     await screen.findByRole('region',{name:'Mobile weekly distribution'});
+    const tools = screen.getByRole('button', {name:'Schedule tools'});
+    expect(tools).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.queryByRole('button', {name:'Add row'})).not.toBeInTheDocument();
+    await userEvent.click(tools);
+    expect(tools).toHaveAttribute('aria-expanded', 'true');
     await userEvent.click(screen.getByRole('button',{name:'Add row'}));
     const dialog=screen.getByRole('dialog',{name:'Add schedule row'});
     const hospitalSelect=within(dialog).getByLabelText('Hospital');
@@ -92,5 +98,63 @@ describe('clinical distribution phone workspace', () => {
     await waitFor(()=>expect(fetchSpy.mock.calls.some(([url,init])=>String(url).endsWith('/versions/6/rows')&&init?.method==='POST'&&String(init.body).includes('"training_site_id":5'))).toBe(true));
     const saved=fetchSpy.mock.calls.find(([url,init])=>String(url).endsWith('/versions/6/rows')&&init?.method==='POST');
     expect(JSON.parse(String(saved?.[1]?.body))).toMatchObject({training_site_id:5,follow_supervisor_workplaces:true,supervisors:[{person_id:10,weekdays:['wednesday']}]});
+  });
+
+  it('keeps the selected period dates and duration when creating from the compact empty state', async () => {
+    localStorage.setItem('cdms.locale', 'en');
+    const fetchSpy = vi.spyOn(window, 'fetch').mockImplementation(async (input, init) => {
+      const url = String(input);
+      if (url.includes('/sanctum/csrf-cookie')) return new Response(null, {status:204});
+      if (url.includes('/auth/me')) return envelope({id:1, roles:['SYS_ADMIN'], permissions:['distribution.view','rotations.create'].map(code => ({code,scope:'global'}))});
+      if (url.includes('/course-distribution/options')) return envelope({
+        academic_years:[{id:1,code:'2026/2027',start_date:'2026-09-01',end_date:'2027-06-30',is_current:true}],
+        clinical_periods:[{id:2,academic_year_id:1,name_ar:'الفترة الثانية',name_en:'Second period',sequence:2,start_date:'2026-11-01',end_date:'2027-01-23',weeks_count:12,status:'active'}],
+        courses:[{id:3,code:'M1460',name_ar:'باطني',name_en:'Medicine',academic_level:'fourth'}], hospitals:[],unassigned_doctors:[],
+      });
+      if (url.includes('/course-distribution/schedule?')) return envelope({rotation:null,version:null,blocks:[],rows:[],cells:[],subgroups:[],hospitals:[],unassigned_doctors:[]});
+      if (url.endsWith('/course-distribution/schedules') && init?.method === 'POST') return envelope({id:5});
+      throw new Error(`Unmocked request: ${url}`);
+    });
+    renderWithProviders(<DistributionPage/>, {route:'/distribution'});
+    await screen.findByLabelText('Start date');
+    const startDate = () => screen.getByLabelText('Start date');
+    expect(screen.queryByRole('combobox',{name:'Academic year'})).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button',{name:'Year and period'}));
+    await userEvent.selectOptions(screen.getByRole('combobox',{name:'Clinical period'}),'2');
+    await waitFor(() => expect(startDate()).toHaveValue('2026-11-01'));
+    expect(startDate()).toHaveAttribute('min','2026-11-01');
+    expect(startDate()).toHaveAttribute('max','2027-01-23');
+    expect(screen.getByLabelText('Schedule duration')).toHaveTextContent('12 weeks');
+    await userEvent.selectOptions(screen.getByRole('combobox',{name:'Clinical period'}),'annual');
+    await waitFor(() => expect(screen.getByLabelText('Schedule duration')).toHaveTextContent('36 weeks'));
+    expect(startDate()).toHaveValue('2026-09-01');
+    await userEvent.selectOptions(screen.getByRole('combobox',{name:'Clinical period'}),'2');
+    await waitFor(() => expect(startDate()).toHaveValue('2026-11-01'));
+    await userEvent.click(screen.getByRole('button',{name:'Year and period'}));
+    fireEvent.change(startDate(), {target:{value:'2026-11-02'}});
+    await userEvent.click(screen.getByRole('button',{name:'Create course schedule'}));
+    await waitFor(() => expect(fetchSpy.mock.calls.some(([url,init]) => String(url).endsWith('/course-distribution/schedules') && init?.method === 'POST')).toBe(true));
+    const saved = fetchSpy.mock.calls.find(([url,init]) => String(url).endsWith('/course-distribution/schedules') && init?.method === 'POST');
+    expect(JSON.parse(String(saved?.[1]?.body))).toEqual({academic_year_id:1,academic_level:'fourth',course_id:3,clinical_period_id:2,schedule_scope:'period',start_date:'2026-11-02',weeks_count:12});
+  });
+
+  it.each([
+    {permission:'distribution.revise',status:'published',action:'Create revision'},
+    {permission:'approvals.decide',status:'manual',action:'Approve'},
+    {permission:'distribution.update',status:'published',action:'Breaks'},
+  ])('keeps $action accessible when it is the only permitted schedule tool', async ({permission,status,action}) => {
+    localStorage.setItem('cdms.locale','en');
+    vi.spyOn(window,'fetch').mockImplementation(async input => {
+      const url=String(input);
+      if(url.includes('/auth/me'))return envelope({id:1,roles:['ADMIN_ASSISTANT'],permissions:['distribution.view',permission].map(code=>({code,scope:'global'}))});
+      if(url.includes('/course-distribution/options'))return envelope({academic_years:[{id:1,code:'2026/2027',is_current:true}],clinical_periods:[],courses:[{id:3,code:'M1460',name_ar:'باطني',name_en:'Medicine',academic_level:'fourth'}],hospitals:[],unassigned_doctors:[]});
+      if(url.includes('/course-distribution/schedule?'))return envelope({rotation:{id:5,name:'Medicine',start_date:'2026-09-01',duration_weeks:12},version:{id:6,status},blocks:[],rows:[],cells:[],subgroups:[],hospitals:[],unassigned_doctors:[]});
+      throw new Error(`Unmocked request: ${url}`);
+    });
+    renderWithProviders(<DistributionPage/>,{route:'/distribution'});
+    const tools=await screen.findByRole('button',{name:'Schedule tools'});
+    expect(screen.queryByRole('button',{name:action})).not.toBeInTheDocument();
+    await userEvent.click(tools);
+    expect(screen.getByRole('button',{name:action})).toBeVisible();
   });
 });

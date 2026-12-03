@@ -14,6 +14,7 @@ import {
   Copy,
   ExternalLink,
   Grid3X3,
+  MoreHorizontal,
   Pencil,
   Plus,
   Send,
@@ -32,6 +33,7 @@ import { ErrorState } from "@/components/ui/ErrorState";
 import { Button } from "@/components/ui/Button";
 import { Modal } from "@/components/ui/Modal";
 import { useI18n } from "@/i18n/I18nContext";
+import "@/features/distribution/distributionWorkspace.css";
 
 type Level = "fourth" | "fifth" | "sixth";
 type Year = {
@@ -310,6 +312,7 @@ export function DistributionPage() {
   const [editingBreak, setEditingBreak] = useState<ScheduleBreak | null>(null);
   const [breakForm, setBreakForm] = useState({ label: tr("عطلة", "Break"), start_date: "", end_date: "" });
   const [showMobileContext, setShowMobileContext] = useState(false);
+  const [showScheduleTools, setShowScheduleTools] = useState(false);
   const [mobileBlockId, setMobileBlockId] = useState<number | null>(null);
   const [notice, setNotice] = useState<{
     type: "success" | "error";
@@ -493,6 +496,12 @@ export function DistributionPage() {
       ? schedule.version
       : schedule?.current_published_version;
   const approvalState = schedule?.approval_state?.status ?? "required";
+  const hasScheduleTools = can("distribution.update")
+    || (isEditable && (can("distribution.schedule_rows.manage") || can("distribution.publish")
+      || (approvalState !== "approved" && (can("distribution.approve") || can("approvals.decide")))))
+    || (can("distribution.revise") && ["published", "withdrawn"].includes(schedule?.version?.status ?? ""))
+    || (can("distribution.unpublish") && Boolean(publishedVersion))
+    || (can("distribution.delete") && !publishedVersion);
   const hospitals = schedule?.hospitals ?? optionsQuery.data?.hospitals ?? [];
   const selectedRowHospital = hospitals.find(
     (hospital) => String(hospital.id) === rowForm.hospitalId,
@@ -1172,8 +1181,9 @@ export function DistributionPage() {
     return <ErrorState onRetry={() => optionsQuery.refetch()} />;
 
   return (
-    <div className="mx-auto w-full min-w-0 max-w-[1700px] space-y-4 pb-14 sm:space-y-5">
+    <div className="distribution-workspace mx-auto w-full min-w-0 max-w-[1700px] space-y-4 pb-14 sm:space-y-5">
       <PageHeader
+        className="distribution-page-header"
         title={tr(
           "التوزيع الأسبوعي للمساقات السريرية",
           "Weekly Clinical Course Distribution",
@@ -1183,18 +1193,17 @@ export function DistributionPage() {
           "Select the cohort and course, then assign student groups to hospital physicians by week.",
         )}
       >
-        <details className="w-full rounded-xl border border-slate-200 bg-white md:hidden">
-          <summary className="flex cursor-pointer list-none items-center justify-between px-3 py-2.5 text-xs font-bold text-teal-800 marker:hidden">
-            {tr("روابط إدارة التوزيع", "Distribution shortcuts")}
-            <ChevronDown className="h-4 w-4" />
+        <details className="distribution-shortcuts">
+          <summary aria-label={tr("روابط إدارة التوزيع", "Distribution shortcuts")} title={tr("روابط إدارة التوزيع", "Distribution shortcuts")}>
+            <MoreHorizontal className="h-5 w-5" />
           </summary>
-          <div className="grid gap-2 border-t border-slate-100 p-2">
+          <div className="distribution-shortcut-menu">
             <Link to="/distribution/groups" className="rounded-lg bg-teal-50 px-3 py-2 text-xs font-bold text-teal-800">{tr("مجموعات الطلبة", "Student groups")}</Link>
             <Link to="/clinical-supervisors" className="rounded-lg bg-slate-50 px-3 py-2 text-xs font-bold text-slate-700">{tr("المستشفيات والمشرفون", "Hospitals and supervisors")}</Link>
             <Link to="/courses" className="rounded-lg bg-slate-50 px-3 py-2 text-xs font-bold text-slate-700">{tr("المساقات السريرية", "Clinical courses")}</Link>
           </div>
         </details>
-        <div className="hidden flex-wrap items-center gap-2 md:flex">
+        <div className="distribution-desktop-shortcuts hidden flex-wrap items-center gap-2 md:flex">
         <Link
           to="/distribution/groups"
           className="inline-flex items-center gap-2 rounded-xl border border-teal-200 bg-teal-50 px-3 py-2 text-xs font-bold text-teal-800"
@@ -1227,13 +1236,13 @@ export function DistributionPage() {
         </div>
       )}
 
-      <section className="rounded-2xl border border-slate-200 bg-white p-3 shadow-sm sm:p-4">
-        <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-4">
-          <button type="button" className="flex min-w-0 items-center justify-between gap-2 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-start md:hidden" onClick={() => setShowMobileContext((value) => !value)} aria-expanded={showMobileContext} aria-controls="distribution-mobile-context">
-            <span className="min-w-0"><span className="block text-[10px] font-bold text-slate-500">{tr("العام والفترة", "Year and period")}</span><span className="block truncate text-xs font-black text-slate-800">{years.find((year) => String(year.id) === yearId)?.code ?? "—"} · {periodId === "annual" ? tr("السنة كاملة", "Full year") : ar ? selectedPeriod?.name_ar : selectedPeriod?.name_en || selectedPeriod?.name_ar}</span></span>
+      <section className="distribution-context rounded-2xl border border-slate-200 bg-white p-3 shadow-sm sm:p-4">
+        <div className="distribution-context-grid grid gap-3 md:grid-cols-2 xl:grid-cols-4">
+          <button type="button" className="distribution-context-toggle flex min-w-0 items-center justify-between gap-2 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-start md:hidden" onClick={() => setShowMobileContext((value) => !value)} aria-label={tr("العام والفترة", "Year and period")} aria-expanded={showMobileContext} aria-controls="distribution-mobile-context">
+            <span className="min-w-0"><span className="block text-[10px] font-bold text-slate-500" dir="ltr">{years.find((year) => String(year.id) === yearId)?.code ?? "—"}</span><span className="block truncate text-xs font-black text-slate-800">{periodId === "annual" ? tr("السنة كاملة", "Full year") : ar ? selectedPeriod?.name_ar : selectedPeriod?.name_en || selectedPeriod?.name_ar}</span></span>
             <ChevronDown className={`h-4 w-4 shrink-0 text-slate-500 transition-transform ${showMobileContext ? "rotate-180" : ""}`} />
           </button>
-          <div id="distribution-mobile-context" className={`${showMobileContext ? "grid" : "hidden"} gap-2 sm:grid-cols-2 md:contents`}>
+          <div id="distribution-mobile-context" data-expanded={showMobileContext} className="distribution-context-fields">
           <label className="min-w-0">
             <span className="mb-1.5 block text-[11px] font-black text-slate-500">
               {tr("العام الأكاديمي", "Academic year")}
@@ -1275,7 +1284,7 @@ export function DistributionPage() {
             </select>
           </label>
           </div>
-          <label>
+          <label className="distribution-cohort-field min-w-0">
             <span className="mb-1.5 block text-[11px] font-black text-slate-500">
               {tr("الدفعة / المستوى", "Cohort / level")}
             </span>
@@ -1300,7 +1309,7 @@ export function DistributionPage() {
               </span>
             )}
           </label>
-          <label>
+          <label className="distribution-course-field min-w-0">
             <span className="mb-1.5 block text-[11px] font-black text-slate-500">
               {tr("المساق السريري", "Clinical course")}
             </span>
@@ -1334,15 +1343,17 @@ export function DistributionPage() {
         <ErrorState onRetry={() => scheduleQuery.refetch()} />
       )}
       {schedule && !schedule.rotation && (
-        <section className="rounded-2xl border-2 border-dashed border-slate-200 bg-white p-7 text-center">
-          <CalendarDays className="mx-auto h-10 w-10 text-slate-300" />
-          <h2 className="mt-3 font-black text-slate-800">
+        <section className="distribution-empty rounded-2xl border border-slate-200 bg-white p-4 sm:p-5">
+          <div className="flex items-center gap-2">
+          <CalendarDays className="h-5 w-5 shrink-0 text-teal-700" />
+          <h2 className="text-sm font-black text-slate-800">
             {tr(
               "لا يوجد جدول لهذا المساق في الفترة المحددة",
               "No schedule exists for this course in the selected period",
             )}
           </h2>
-          <p className="mt-1 text-xs text-slate-500">
+          </div>
+          <p className="mt-2 text-xs leading-5 text-slate-500">
             {periodId === "annual"
               ? tr(
                   "سيتم إنشاء جدول سنوي كامل من 36 أسبوعًا.",
@@ -1354,7 +1365,9 @@ export function DistributionPage() {
                 )}
           </p>
           {can("rotations.create") ? (
-            <div className="mx-auto mt-5 grid max-w-xl gap-3 sm:grid-cols-3">
+            <div className="distribution-create-grid mt-3 grid max-w-2xl gap-3">
+              <label className="min-w-0">
+                <span className="mb-1 block text-[11px] font-bold text-slate-500">{tr("تاريخ البداية", "Start date")}</span>
               <input
                 type="date"
                 className={inputClass}
@@ -1372,12 +1385,11 @@ export function DistributionPage() {
                 }
                 onChange={(event) => setStartDate(event.target.value)}
               />
-              <input
-                type="text"
-                className={inputClass}
-                value={`${weeksCount} ${tr("أسبوع", "weeks")}`}
-                readOnly
-              />
+              </label>
+              <output className="distribution-duration" aria-label={tr("مدة الجدول", "Schedule duration")}>
+                <CalendarDays className="h-4 w-4" />
+                {weeksCount} {tr("أسبوع", "weeks")}
+              </output>
               <Button
                 onClick={() => createSchedule.mutate()}
                 isLoading={createSchedule.isPending}
@@ -1399,7 +1411,7 @@ export function DistributionPage() {
 
       {schedule?.rotation && schedule.version && (
         <>
-          <section className="flex min-w-0 flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-white p-3 shadow-sm sm:p-4">
+          <section className="distribution-schedule-header flex min-w-0 flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-white p-3 shadow-sm sm:p-4">
             <div className="min-w-0 flex-1">
               <div className="flex min-w-0 flex-wrap items-center gap-2">
                 <Grid3X3 className="h-5 w-5 shrink-0 text-teal-700" />
@@ -1426,7 +1438,14 @@ export function DistributionPage() {
                 )}
               </p>
             </div>
-            <div className="grid w-full grid-cols-1 gap-2 min-[380px]:grid-cols-2 sm:flex sm:w-auto sm:flex-wrap [&>button]:h-auto [&>button]:min-h-10 [&>button]:min-w-0 [&>button]:whitespace-normal [&>button]:px-2 [&>button]:py-2 [&>button]:text-xs">
+            {hasScheduleTools && (
+              <button type="button" className="distribution-tools-toggle" aria-expanded={showScheduleTools} aria-controls="distribution-schedule-actions" onClick={() => setShowScheduleTools((value) => !value)}>
+                <MoreHorizontal className="h-4 w-4" />
+                {tr("أدوات الجدول", "Schedule tools")}
+                <ChevronDown className={`h-3 w-3 ${showScheduleTools ? "rotate-180" : ""}`} />
+              </button>
+            )}
+            <div id="distribution-schedule-actions" data-expanded={showScheduleTools} className="distribution-schedule-actions grid w-full grid-cols-1 gap-2 min-[380px]:grid-cols-2 sm:flex sm:w-auto sm:flex-wrap [&>button]:h-auto [&>button]:min-h-10 [&>button]:min-w-0 [&>button]:whitespace-normal [&>button]:px-2 [&>button]:py-2 [&>button]:text-xs">
               {can("distribution.update") && isEditable && periodId !== "annual" && sourcePeriods.length > 0 && (
                 <Button variant="outline" onClick={() => {
                   const previous = [...sourcePeriods].filter((period) => (period.sequence ?? 0) < (selectedPeriod?.sequence ?? Infinity)).sort((a, b) => b.sequence - a.sequence)[0]
@@ -1605,7 +1624,7 @@ export function DistributionPage() {
             </div>
           )}
           {selectedMobileBlock && (
-            <section className="min-w-0 rounded-2xl border border-slate-200 bg-white p-3 shadow-sm md:hidden" aria-label={tr("اختيار أسبوع التوزيع", "Choose distribution week")}>
+            <section className="distribution-week-picker min-w-0 rounded-2xl border border-slate-200 bg-white p-3 shadow-sm md:hidden" aria-label={tr("اختيار أسبوع التوزيع", "Choose distribution week")}>
               <div className="flex min-w-0 items-center gap-2">
                 <button type="button" aria-label={tr("الأسبوع السابق", "Previous week")} disabled={selectedMobileBlockIndex <= 0} onClick={() => setMobileBlockId(schedule.blocks[selectedMobileBlockIndex - 1].id)} className="grid h-10 w-10 shrink-0 place-items-center rounded-xl border border-slate-200 text-teal-800 disabled:opacity-35">{ar ? <ChevronRight className="h-4 w-4" /> : <ChevronLeft className="h-4 w-4" />}</button>
                 <label className="min-w-0 flex-1"><span className="sr-only">{tr("الأسبوع", "Week")}</span><select value={selectedMobileBlock.id} onChange={(event) => setMobileBlockId(Number(event.target.value))} aria-label={tr("الأسبوع", "Week")} className="h-10 w-full min-w-0 rounded-xl border border-teal-200 bg-teal-50 px-2 text-center text-sm font-black text-teal-900">{schedule.blocks.map((block) => <option key={block.id} value={block.id}>{tr("الأسبوع", "Week")} {block.from_week}</option>)}</select></label>
@@ -1646,7 +1665,7 @@ export function DistributionPage() {
             </section>
           ) : (
             <>
-              <section className="space-y-3 md:hidden" aria-label={tr("توزيع الأسبوع على الهاتف", "Mobile weekly distribution")}>
+              <section className="distribution-week-cards space-y-3 md:hidden" aria-label={tr("توزيع الأسبوع على الهاتف", "Mobile weekly distribution")}>
                 {selectedMobileBlock && Array.from(new Set(schedule.rows.map((row) => row.workplace_schedule ? -row.id : row.training_site_id))).map((siteId) => {
                   const siteRows = schedule.rows.filter((row) => (row.workplace_schedule ? -row.id : row.training_site_id) === siteId);
                   const site = siteRows[0]?.training_site ?? hospitals.find((hospital) => hospital.id === siteId);
@@ -1682,7 +1701,7 @@ export function DistributionPage() {
                   </div>;
                 })}
               </section>
-              <section className="hidden overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm md:block">
+              <section className="distribution-desktop-grid hidden overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm md:block">
                 <div className="overflow-x-auto">
                   <table className="min-w-max border-collapse text-xs">
                     <thead>
