@@ -4,6 +4,8 @@ The 2026-12-03 user-provided round and horizontal artwork is preserved in `front
 
 Public identity: **HU CDMS**; **جامعة الخليل — كلية الطب — الدائرة السريرية**; **Hebron University — College of Medicine — Clinical Department**.
 
+Browser favicon revision 2 preserves the user-supplied university crest's alpha channel in PNG/ICO and removes the white SVG backing rectangle. Home-screen icons retain their separate opaque backing for OS masking. The supplied transparent crest matches `frontend/src/assets/hebron.png`; browser export flattening, rather than the source image, caused the square white background.
+
 Static Open Graph and Twitter metadata in `frontend/index.html` is available before JavaScript or authentication. Every shared route uses the general institutional card; no student's details or private record data are added. Do not add a site-wide `og:url` or canonical URL that could replace the actual shared deep link.
 
 `site.webmanifest` provides 192px/512px icons and a separate maskable icon, with `/` as the stable app identity and launch location. Apple uses the root 180px touch icon and the short name HU CDMS. This change adds home-screen identity, not offline data caching or a service worker.
