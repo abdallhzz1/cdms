@@ -908,6 +908,7 @@ Route::prefix('v1')->name('api.v1.')->group(function () {
 
         Route::prefix('users')->name('users.')->middleware(['permission:users.manage'])->group(function () {
             // Static routes must precede /{user} routes to avoid model-binding collisions.
+            Route::get('export', \App\Http\Controllers\Api\V1\UserAccountExportController::class)->name('export');
             Route::get('roles', [UserController::class, 'getRoles'])->name('roles');
             Route::get('departments-for-assignment', [UserController::class, 'departmentsForAssignment'])
                 ->name('departments-for-assignment');
