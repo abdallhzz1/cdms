@@ -1,3 +1,6 @@
+import { StudentDirectoryToolbar } from '@/features/students/StudentDirectoryToolbar';
+import { StudentDirectoryMobileRow } from '@/features/students/StudentDirectoryMobileRow';
+import '@/features/students/studentDirectory.css';
 import { useState, useRef, useEffect } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { apiFetch } from '@/api/client';
@@ -17,7 +20,7 @@ import { gmailComposeUrl } from './studentEmail';
 import { 
   Search, ChevronRight, ChevronLeft, UserPlus, X, 
   CheckCircle, AlertCircle, FileSpreadsheet, Download, UploadCloud, FileCheck,
-  Pencil, Trash2, Mail
+  Pencil, Trash2, Mail, MoreHorizontal
 } from 'lucide-react';
 
 type DirectoryKind = 'students' | 'supervisors' | 'departments' | 'sites';
@@ -132,6 +135,15 @@ export function DirectoryPage({ kind }: { kind: DirectoryKind }) {
   ));
   const queryClient = useQueryClient();
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const toolsRef = useRef<HTMLDivElement>(null);
+  const [toolsOpen,setToolsOpen] = useState(false);
+  useEffect(()=>{
+    if(!toolsOpen)return;
+    const outside=(event:PointerEvent)=>{if(!toolsRef.current?.contains(event.target as Node))setToolsOpen(false);};
+    const escape=(event:KeyboardEvent)=>{if(event.key==='Escape'){setToolsOpen(false);toolsRef.current?.querySelector<HTMLButtonElement>('.student-directory-actions-toggle')?.focus();}};
+    document.addEventListener('pointerdown',outside);document.addEventListener('keydown',escape);
+    return()=>{document.removeEventListener('pointerdown',outside);document.removeEventListener('keydown',escape);};
+  },[toolsOpen]);
 
   // Search input state with debouncing to prevent losing focus
   const [searchInput, setSearchInput] = useState('');
@@ -551,7 +563,7 @@ export function DirectoryPage({ kind }: { kind: DirectoryKind }) {
     : cohorts;
 
   return (
-    <div className="mx-auto w-full min-w-0 max-w-[1500px] space-y-4 pb-14 sm:space-y-5">
+    <div className="mx-auto w-full min-w-0 max-w-[1500px] space-y-3 pb-14 sm:space-y-4">
       
       {/* Top Header with Perfectly Aligned Capsule Dock */}
       <div className="flex flex-wrap items-center justify-between gap-2 py-0.5">
@@ -564,11 +576,13 @@ export function DirectoryPage({ kind }: { kind: DirectoryKind }) {
           </p>
         </div>
 
-        {kind === 'students' && <div className="flex min-w-0 flex-wrap items-center gap-2">
+        {kind === 'students' && <div className="relative min-w-0" ref={toolsRef}>
+          <button type="button" className="student-directory-actions-toggle" aria-label={locale==='ar'?'إجراءات الدليل':'Directory actions'} aria-expanded={toolsOpen} aria-controls="student-directory-actions" onClick={()=>setToolsOpen(value=>!value)}><MoreHorizontal className="h-5 w-5"/></button>
+          <div id="student-directory-actions" className="student-directory-actions" data-open={toolsOpen} onClick={()=>setToolsOpen(false)}>
           {can('students.update')&&<Button variant="outline" onClick={()=>setRegistrationOpen(true)}><CheckCircle className="me-2 h-4 w-4"/>{locale==='ar'?'تغيير حالة تسجيل الدفعة':'Change cohort registration status'}</Button>}
           <button type="button" onClick={() => setBulkEmailOpen(true)} className="inline-flex h-10 items-center gap-1.5 rounded-xl border border-teal-200 bg-white px-3 text-xs font-bold text-teal-800 shadow-sm hover:bg-teal-50"><Mail className="h-4 w-4" />{locale === 'ar' ? 'مراسلة الطلبة' : 'Email students'}</button>
         {!departmentScoped && can('students.create') && (
-          <div className="flex items-center p-1 bg-white rounded-full border border-slate-200/80 shadow-xs gap-1 shrink-0">
+          <div className="student-directory-import-actions flex items-center p-1 bg-white rounded-full border border-slate-200/80 shadow-xs gap-1 shrink-0">
             {/* 1. Download Template */}
             <button 
               type="button"
@@ -604,142 +618,39 @@ export function DirectoryPage({ kind }: { kind: DirectoryKind }) {
               <span className="hidden sm:inline">{locale === 'ar' ? 'إضافة طالب' : 'Add Student'}</span>
             </button>
           </div>
-        )}</div>}
+        )}</div></div>}
       </div>
       
-      {/* Cohort Tabs for Students */}
-      {kind === 'students' && (
-        <div className="space-y-2 rounded-2xl border border-slate-100 bg-white p-1.5 shadow-sm">
-          {visibleCohorts.length > 0 && <label className="block p-1.5 text-xs font-bold text-slate-600 md:hidden">{locale === 'ar' ? 'الدفعة' : 'Cohort'}<select value={levelFilter} onChange={event => { setLevelFilter(event.target.value); setMainGroupFilter(''); setPage(1); }} aria-label={locale === 'ar' ? 'تصنيف حسب الدفعة' : 'Filter by cohort'} className="mt-1.5 h-11 w-full min-w-0 rounded-xl border border-slate-200 bg-white px-3 text-sm font-bold text-slate-800">{visibleCohorts.map(cohort => <option key={cohort.value} value={cohort.value}>{locale === 'ar' ? cohort.label_ar : cohort.label_en}</option>)}</select></label>}
-          <div className="hidden gap-1.5 overflow-x-auto md:flex">
-            {visibleCohorts.map((c) => (
-              <button
-                key={c.value}
-                onClick={() => { setLevelFilter(c.value); setMainGroupFilter(''); setPage(1); }}
-                className={`whitespace-nowrap rounded-xl px-4 py-2.5 text-xs font-semibold transition-all sm:text-sm ${
-                  levelFilter === c.value
-                    ? 'bg-teal-600 font-bold text-white shadow-md shadow-teal-500/20'
-                    : 'text-slate-500 hover:text-slate-800'
-                }`}
-              >
-                {locale === 'ar' ? c.label_ar : c.label_en}
-              </button>
-            ))}
-          </div>
-          {isCohortScopedRta && visibleCohorts.length === 0 && <p className="rounded-xl bg-amber-50 p-3 text-center text-xs font-bold text-amber-700">{locale === 'ar' ? 'لم يتم تكليف حسابك بأي دفعة بعد. تواصل مع مدير الدائرة السريرية.' : 'No cohort is assigned to your account yet. Contact the Clinical Department Director.'}</p>}
-          {departmentScoped && scopeQuery.isLoading && <p className="p-3 text-xs text-slate-500">{t('courseDepartments.loadingScope')}</p>}
-          {departmentScoped && scopeQuery.isError && <button onClick={() => scopeQuery.refetch()} className="p-3 text-xs text-red-700">{t('courseDepartments.scopeError')}</button>}
-          {departmentScoped && scopeQuery.isSuccess && visibleCohorts.length === 0 && <p className="rounded-xl bg-slate-50 p-3 text-center text-xs text-slate-600">{t('courseDepartments.noStudents')}</p>}
-        </div>
-      )}
-
-      {kind === 'students' && can('quality.view') && qualitySurveys.some(survey => survey.target_levels?.length) && <div className="flex flex-col gap-2 rounded-2xl border border-slate-200 bg-white p-3 sm:flex-row sm:items-center"><label className="min-w-0 flex-1 text-xs font-bold text-slate-600">{locale === 'ar' ? 'متابعة استبيان' : 'Survey participation'}<select value={qualitySurveyId} onChange={event => { setQualitySurveyId(event.target.value); setQualityParticipation(''); setPage(1); }} className="mt-1 h-10 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm"><option value="">{locale === 'ar' ? 'بدون تصنيف استبيان' : 'No survey filter'}</option>{qualitySurveys.filter(survey => survey.target_levels?.length).map(survey => <option key={survey.id} value={survey.id}>{survey.title}</option>)}</select></label>{qualitySurveyId && <><label className="text-xs font-bold text-slate-600">{locale === 'ar' ? 'حالة المشاركة' : 'Participation'}<select value={qualityParticipation} onChange={event => { setQualityParticipation(event.target.value); setPage(1); }} className="mt-1 h-10 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm"><option value="">{locale === 'ar' ? 'الكل' : 'All'}</option><option value="completed">{locale === 'ar' ? 'أجاب' : 'Completed'}</option><option value="pending">{locale === 'ar' ? 'لم يجب' : 'Pending'}</option></select></label><button type="button" onClick={() => navigate(`/quality/surveys/${qualitySurveyId}?tab=participation`)} className="min-h-10 self-end rounded-xl bg-teal-50 px-3 text-xs font-bold text-teal-800">{locale === 'ar' ? 'ملخص الدفعات' : 'Cohort summary'}</button></>}</div>}
-
-      {/* Search & Filter Bar */}
-      <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between bg-white p-4 rounded-2xl shadow-sm border border-slate-100">
-        <div className="flex w-full min-w-0 flex-col gap-2 sm:max-w-2xl sm:flex-row sm:flex-wrap">
-          <div className="relative min-w-0 flex-1 basis-full lg:basis-0">
-            <div className="absolute inset-y-0 right-0 flex items-center px-3.5 text-slate-400 pointer-events-none rtl:right-0 rtl:left-auto ltr:left-0 ltr:right-auto">
-              <Search className="h-4 w-4" />
-            </div>
-            <input
-              type="text"
-              value={searchInput}
-              onChange={(e) => setSearchInput(e.target.value)}
-              placeholder={kind === 'students'
-                ? (locale === 'ar' ? 'اسم الطالب أو رقمه الجامعي' : 'Student name or university ID')
-                : (locale === 'ar' ? 'بحث...' : 'Search...')}
-              aria-label={kind === 'students'
-                ? (locale === 'ar' ? 'البحث في دليل الطلبة' : 'Search student directory')
-                : (locale === 'ar' ? 'بحث' : 'Search')}
-              className="block w-full rounded-xl border border-slate-200 bg-slate-50/50 py-2.5 text-sm text-slate-800 transition-colors focus:border-teal-500 focus:bg-white focus:ring-1 focus:ring-teal-500 rtl:pr-10 rtl:pl-10 ltr:pl-10 ltr:pr-10"
-            />
-            {searchInput && (
-              <button
-                type="button"
-                onClick={() => { setSearchInput(''); setDebouncedSearch(''); setPage(1); }}
-                aria-label={locale === 'ar' ? 'مسح البحث' : 'Clear search'}
-                className="absolute inset-y-0 left-0 flex items-center px-3 text-slate-400 transition-colors hover:text-slate-700 rtl:left-0 ltr:right-0 ltr:left-auto"
-              >
-                <X className="h-4 w-4" />
-              </button>
-            )}
-          </div>
-          {kind === 'students' && searchInput && <p className="text-xs text-slate-500 sm:hidden">{locale === 'ar' ? 'يمكنك كتابة الاسم الأول والعائلة دون الأسماء الوسطى.' : 'First and last name are enough.'}</p>}
-          {kind === 'students' && (
-            <select
-              value={mainGroupFilter}
-              onChange={(event) => { setMainGroupFilter(event.target.value); setPage(1); }}
-              className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-xs font-bold text-slate-700 focus:border-teal-500 sm:w-44"
-              aria-label={locale === 'ar' ? 'تصنيف حسب المجموعة الرئيسية' : 'Filter by main group'}
-            >
-              <option value="">{locale === 'ar' ? 'كل المجموعات الرئيسية' : 'All main groups'}</option>
-              {mainGroupOptions.map((group) => (
-                <option key={group} value={group}>{group}</option>
-              ))}
-            </select>
-          )}
-          {kind === 'students' && <select
-            value={genderFilter}
-            onChange={event => { setGenderFilter(event.target.value); setPage(1); }}
-            className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-xs font-bold text-slate-700 focus:border-teal-500 sm:w-36"
-            aria-label={locale === 'ar' ? 'تصنيف حسب الجنس' : 'Filter by gender'}
-          >
-            <option value="">{locale === 'ar' ? 'كل الطلبة' : 'All genders'}</option>
-            <option value="female">{locale === 'ar' ? 'الطالبات' : 'Female'}</option>
-            <option value="male">{locale === 'ar' ? 'الطلاب' : 'Male'}</option>
-            <option value="unspecified">{locale === 'ar' ? 'غير محدد' : 'Unspecified'}</option>
-          </select>}
-        </div>
-
-        <div className="flex items-center gap-3 self-start sm:self-auto">
-          {/* Per Page Selector */}
-          <div className="flex items-center gap-1.5 text-xs text-slate-500">
-            <span>{locale === 'ar' ? 'عرض:' : 'Show:'}</span>
-            <select
-              value={perPage}
-              onChange={(e) => { setPerPage(e.target.value); setPage(1); }}
-              className="rounded-xl border border-slate-200 bg-slate-50 py-1.5 px-2.5 text-xs font-bold text-slate-700 focus:border-teal-500"
-            >
-              <option value="25">25</option>
-              <option value="50">50</option>
-              <option value="100">100</option>
-              <option value="200">200 ({locale === 'ar' ? 'الكل' : 'All'})</option>
-            </select>
-          </div>
-
-          <span className="text-xs font-semibold text-slate-500 bg-slate-50 px-3 py-1.5 rounded-xl border border-slate-100">
-            {locale === 'ar' ? 'إجمالي المعروض' : 'Count'}: <span className="text-teal-600 font-bold">{rows.length}</span>
-          </span>
-        </div>
-      </div>
+      {kind==='students'?<StudentDirectoryToolbar
+        cohorts={visibleCohorts} level={levelFilter} onLevel={value=>{setLevelFilter(value);setMainGroupFilter('');setPage(1);}}
+        search={searchInput} onSearch={setSearchInput} onClearSearch={()=>{setSearchInput('');setDebouncedSearch('');setPage(1);}}
+        groups={mainGroupOptions} group={mainGroupFilter} onGroup={value=>{setMainGroupFilter(value);setPage(1);}}
+        gender={genderFilter} onGender={value=>{setGenderFilter(value);setPage(1);}}
+        perPage={perPage} onPerPage={value=>{setPerPage(value);setPage(1);}} count={rows.length}
+        surveys={can('quality.view')?qualitySurveys.filter(survey=>survey.target_levels?.length):[]} survey={qualitySurveyId}
+        onSurvey={value=>{setQualitySurveyId(value);setQualityParticipation('');setPage(1);}} participation={qualityParticipation} onParticipation={value=>{setQualityParticipation(value);setPage(1);}}
+        onSurveySummary={()=>navigate(`/quality/surveys/${qualitySurveyId}?tab=participation`)}
+        scopeNotice={<>
+          {isCohortScopedRta&&visibleCohorts.length===0&&<p className="text-xs text-amber-800">{locale==='ar'?'لم يتم تكليف حسابك بأي دفعة بعد. تواصل مع مدير الدائرة السريرية.':'No cohort is assigned to your account yet. Contact the Clinical Department Director.'}</p>}
+          {departmentScoped&&scopeQuery.isLoading&&<p className="text-xs text-slate-500">{t('courseDepartments.loadingScope')}</p>}
+          {departmentScoped&&scopeQuery.isError&&<button onClick={()=>scopeQuery.refetch()} className="text-xs text-red-700">{t('courseDepartments.scopeError')}</button>}
+          {departmentScoped&&scopeQuery.isSuccess&&visibleCohorts.length===0&&<p className="text-xs text-slate-600">{t('courseDepartments.noStudents')}</p>}
+        </>}
+      />:<div className="flex flex-wrap items-center gap-3 rounded-2xl border border-slate-100 bg-white p-4">
+        <div className="relative min-w-0 flex-1"><Search className="absolute end-3 top-3 h-4 w-4 text-slate-400"/><input value={searchInput} onChange={e=>setSearchInput(e.target.value)} aria-label={locale==='ar'?'بحث':'Search'} placeholder={locale==='ar'?'بحث...':'Search...'} className="h-10 w-full rounded-xl border border-slate-200 ps-3 pe-10 text-sm"/></div>
+        <select value={perPage} onChange={e=>{setPerPage(e.target.value);setPage(1);}} aria-label={locale==='ar'?'عدد الصفوف':'Rows per page'} className="h-10 rounded-xl border border-slate-200 px-3 text-xs">{['25','50','100','200'].map(value=><option key={value} value={value}>{value}</option>)}</select><span className="text-xs text-slate-500">{locale==='ar'?'المعروض:':'Shown:'} {rows.length}</span>
+      </div>}
 
       {/* Records Table */}
       {rows.length === 0 ? (
         <EmptyState message={locale === 'ar' ? 'لا توجد نتائج مطابقة' : 'No matching records'} />
       ) : (
         <>
-        <div className="grid gap-3 md:hidden">
-          {rows.map((row) => (
-            <article key={String(row.id)} onClick={() => { if (kind === 'students') navigate(`/students/${String(row.id)}`); else if (kind === 'supervisors') navigate(`/staff/${String(row.id)}`); }} className="min-w-0 overflow-hidden rounded-2xl border border-slate-200 bg-white p-3 shadow-sm active:bg-slate-50 sm:p-4">
-              <div className="flex min-w-0 items-start gap-3">
-                <div className="flex h-11 w-11 shrink-0 items-center justify-center overflow-hidden rounded-full border border-teal-100 bg-teal-50 text-sm font-black text-teal-700">
-                  {row.photo_url ? <img src={row.photo_url} alt={name(row)} className="h-full w-full object-cover"/> : name(row).substring(0,1)}
-                </div>
-                <div className="min-w-0 flex-1"><h3 className="break-words text-sm font-black leading-6 text-slate-800">{name(row)}</h3>{kind==='students'&&<p className="mt-0.5 font-mono text-[11px] text-slate-500" dir="ltr">{row.university_number}</p>}<div className="mt-2 flex flex-wrap gap-1.5">{kind==='students'&&<><span className="rounded-lg bg-teal-50 px-2 py-1 text-[10px] font-bold text-teal-800">{getLevelLabel(row.academic_level)}</span><span className="rounded-lg bg-violet-50 px-2 py-1 text-[10px] font-bold text-violet-800">{genderLabel(row.gender)}</span></>}{getStatus(row)}{qualityStatus(row)}</div></div>
-              </div>
-              {kind==='students'&&<>
-                <div className="mt-3 grid min-w-0 grid-cols-2 gap-2 border-t border-slate-100 pt-3 text-[11px]"><div className="min-w-0"><span className="text-slate-400">{locale==='ar'?'الدفعة':'Batch'}</span><p className="mt-1 truncate font-bold text-slate-700">{getBatchLabel(row)}</p></div><div className="min-w-0"><span className="text-slate-400">{locale==='ar'?'المجموعة الرئيسية':'Main group'}</span><p className="mt-1 truncate font-bold text-slate-700">{row.registration_main_group||'—'}</p></div></div>
-                <div className="mt-3 flex min-w-0 items-center gap-2 border-t border-slate-100 pt-3" onClick={event=>event.stopPropagation()}>
-                  {studentEmail(row) ? <a href={gmailComposeUrl({ to: studentEmail(row)! })} target="_blank" rel="noopener noreferrer" aria-label={`${locale==='ar'?'مراسلة الطالب':'Email student'} ${name(row)}`} title={locale==='ar'?'فتح رسالة في Gmail':'Open Gmail draft'} className="inline-flex min-w-0 flex-1 items-center justify-center gap-2 rounded-xl bg-teal-50 px-3 py-2.5 text-xs font-bold text-teal-800"><Mail className="h-4 w-4 shrink-0"/>{locale==='ar'?'إرسال بريد':'Email student'}</a> : <span className="min-w-0 flex-1 rounded-xl bg-slate-50 px-3 py-2.5 text-center text-xs text-slate-400">{locale==='ar'?'لا يوجد بريد':'No email'}</span>}
-                  {can('students.update')&&<button type="button" aria-label={locale==='ar'?'تعديل بيانات الطالب':'Edit student'} title={locale==='ar'?'تعديل بيانات الطالب':'Edit student'} onClick={event=>handleOpenEdit(row,event)} className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-slate-50 text-teal-700"><Pencil className="h-4 w-4"/></button>}
-                  {!departmentScoped && can('students.delete')&&<button type="button" aria-label={locale==='ar'?'حذف الطالب':'Delete student'} title={locale==='ar'?'حذف الطالب':'Delete student'} onClick={event=>handleDeleteStudent(row,event)} className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-red-50 text-red-600"><Trash2 className="h-4 w-4"/></button>}
-                </div>
-              </>}
-            </article>
-          ))}
-        </div>
-        <div className="hidden rounded-3xl border border-slate-100 bg-white shadow-sm md:block">
+        {kind==='students'?<div className="student-directory-mobile-list">{rows.map(row=><StudentDirectoryMobileRow key={String(row.id)}
+          id={row.id} name={name(row)} number={row.university_number} photo={row.photo_url} level={getLevelLabel(row.academic_level)} group={row.registration_main_group}
+          registered={row.academic_registration_status==='registered'} email={studentEmail(row)} canEdit={can('students.update')} canDelete={!departmentScoped&&can('students.delete')}
+          onEdit={event=>handleOpenEdit(row,event)} onDelete={event=>handleDeleteStudent(row,event)} surveyStatus={qualityStatus(row)}/>)}</div>:<div className="grid gap-3 md:hidden">{rows.map(row=><article key={String(row.id)} onClick={()=>{if(kind==='supervisors')navigate(`/staff/${row.id}`);}} className="min-w-0 overflow-hidden rounded-2xl border border-slate-200 bg-white p-3 shadow-sm"><div className="flex min-w-0 items-start gap-3"><div className="flex h-11 w-11 shrink-0 items-center justify-center overflow-hidden rounded-full border border-teal-100 bg-teal-50 text-sm font-black text-teal-700">{row.photo_url?<img src={row.photo_url} alt={name(row)} className="h-full w-full object-cover"/>:name(row).substring(0,1)}</div><div className="min-w-0 flex-1"><h3 className="break-words text-sm font-black leading-6 text-slate-800">{name(row)}</h3><div className="mt-2">{getStatus(row)}</div></div></div></article>)}</div>}
+        <div className={kind==='students'?'student-directory-table rounded-2xl border border-slate-100 bg-white':'hidden rounded-3xl border border-slate-100 bg-white shadow-sm md:block'}>
           <Table>
             <TableHeader>
               <TableRow>

@@ -24,8 +24,8 @@ describe('Department head course ownership', () => {
     });
     renderWithProviders(<DirectoryPage kind="students" />, { route: '/students' });
     expect(await screen.findAllByText('Department student')).not.toHaveLength(0);
-    expect(await screen.findByRole('button', { name: /5th Year.*Cohort/i })).toBeVisible();
-    expect(screen.queryByRole('button', { name: /4th Year.*Cohort|6th Year.*Cohort/i })).not.toBeInTheDocument();
+    expect(await screen.findByRole('option', { name: /5th Year.*Cohort/i })).toBeVisible();
+    expect(screen.queryByRole('option', { name: /4th Year.*Cohort|6th Year.*Cohort/i })).not.toBeInTheDocument();
     await waitFor(() => expect(fetchSpy.mock.calls.some(([input]) => String(input).includes('academic_level=fifth'))).toBe(true));
     expect(screen.queryByRole('button', { name: /Add student|Import|Delete/i })).not.toBeInTheDocument();
   });

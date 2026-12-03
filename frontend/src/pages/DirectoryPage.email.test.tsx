@@ -33,7 +33,7 @@ describe('student directory email action', () => {
     expect(screen.getByLabelText('Participation')).toHaveValue('pending');
   });
 
-  it('opens the resolved student address from both table and phone card without requiring edit access', async () => {
+  it('opens the resolved student address from the visible compact list without requiring edit access', async () => {
     localStorage.setItem('cdms.locale', 'en');
     vi.spyOn(window, 'fetch').mockImplementation(async input => {
       const url = String(input);
@@ -45,7 +45,7 @@ describe('student directory email action', () => {
 
     renderWithProviders(<DirectoryPage kind="students" />, { route: '/directory' });
     const links = await screen.findAllByRole('link', { name: 'Email student Clinical Student' });
-    expect(links).toHaveLength(2);
+    expect(links).toHaveLength(1);
     links.forEach(link => {
       const url = new URL(link.getAttribute('href') || '');
       expect(url.origin).toBe('https://mail.google.com');
@@ -72,6 +72,7 @@ describe('student directory email action', () => {
     });
 
     renderWithProviders(<DirectoryPage kind="students" />, { route: '/directory' });
+    await userEvent.click(await screen.findByRole('button', { name: 'Directory actions' }));
     await userEvent.click(await screen.findByRole('button', { name: 'Email students' }));
     const dialog = screen.getByRole('dialog', { name: 'Email students' });
     expect(await within(dialog).findByText('2 email recipients')).toBeVisible();
@@ -105,6 +106,7 @@ describe('student directory email action', () => {
     });
 
     renderWithProviders(<DirectoryPage kind="students" />, { route: '/directory' });
+    await userEvent.click(await screen.findByRole('button', { name: 'Directory actions' }));
     await userEvent.click(await screen.findByRole('button', { name: 'Email students' }));
     const dialog = screen.getByRole('dialog', { name: 'Email students' });
     const subgroup = within(dialog).getByLabelText('Recipient subgroup');
@@ -137,6 +139,7 @@ describe('student directory email action', () => {
     });
 
     renderWithProviders(<DirectoryPage kind="students" />, { route: '/directory' });
+    await userEvent.click(await screen.findByRole('button', { name: 'Directory actions' }));
     await userEvent.click(await screen.findByRole('button', { name: 'Email students' }));
     const dialog = screen.getByRole('dialog', { name: 'Email students' });
     await userEvent.selectOptions(within(dialog).getByLabelText('Recipient cohort'), 'all');
@@ -161,6 +164,7 @@ describe('student directory email action', () => {
     });
 
     renderWithProviders(<DirectoryPage kind="students" />, { route: '/directory' });
+    await userEvent.click(await screen.findByRole('button', { name: 'Directory actions' }));
     await userEvent.click(await screen.findByRole('button', { name: 'Email students' }));
     const dialog = screen.getByRole('dialog', { name: 'Email students' });
     await userEvent.selectOptions(within(dialog).getByLabelText('Recipient cohort'), 'all');
@@ -203,6 +207,7 @@ describe('student directory email action', () => {
     });
 
     renderWithProviders(<DirectoryPage kind="students" />, { route: '/directory' });
+    await userEvent.click(await screen.findByRole('button', { name: 'Directory actions' }));
     await userEvent.click(await screen.findByRole('button', { name: 'Email students' }));
     const dialog = screen.getByRole('dialog', { name: 'Email students' });
     await userEvent.click(within(dialog).getByRole('tab', { name: 'Specific students' }));

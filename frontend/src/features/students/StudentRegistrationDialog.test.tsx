@@ -36,5 +36,6 @@ for(const edit of [false,true]) it(edit?'shows the action for a student editor':
   vi.spyOn(window,'fetch').mockImplementation(async input=>String(input).includes('/auth/me')?envelope({id:2,name:'Assistant',roles:['ADMIN_ASSISTANT'],permissions:(edit?['students.view','students.update']:['students.view']).map(code=>({code,scope:'global'}))}):envelope([]));
   renderWithProviders(<DirectoryPage kind="students"/>);
   await screen.findByRole('heading',{name:'Student Directory'});
+  await userEvent.click(screen.getByRole('button',{name:'Directory actions'}));
   await waitFor(()=>expect(Boolean(screen.queryByRole('button',{name:'Change cohort registration status'}))).toBe(edit));
 });
