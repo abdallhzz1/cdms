@@ -92,6 +92,7 @@ import { PublicStudentPolicyPage } from '@/pages/public/PublicStudentPolicyPage'
 import { PublicClinicalAttendancePage } from '@/pages/public/PublicClinicalAttendancePage';
 import { StudentEventsPage } from '@/pages/StudentEventsPage';
 import { PublicStudentEventCheckInPage } from '@/pages/public/PublicStudentEventCheckInPage';
+import { PublicSimpleEventCheckInPage } from '@/pages/public/PublicSimpleEventCheckInPage';
 import { ClinicalFieldMonitoringPage } from '@/pages/ClinicalFieldMonitoringPage';
 
 function SurveyTabRedirect({ tab }: { tab: 'responses' | 'participation' }) {
@@ -117,6 +118,7 @@ export function App() {
       <Route path="/login" element={<LoginPage />} />
       <Route path="/lecture-attendance" element={<PublicLectureAttendancePage />} />
       <Route path="/event-check-in" element={<PublicStudentEventCheckInPage />} />
+      <Route path="/event-check-in/:publicId" element={<PublicSimpleEventCheckInPage />} />
       <Route path="/public/student-registration" element={<PublicStudentRegistrationPage />} />
       <Route path="/survey/:publicId" element={<PublicQualitySurveyPage />} />
       <Route path="/shared/meeting-repositories/:token" element={<PublicMeetingRepositoryPage />} />

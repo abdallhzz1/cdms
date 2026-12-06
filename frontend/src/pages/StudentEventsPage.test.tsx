@@ -11,7 +11,42 @@ const envelope = (data: unknown) => new Response(JSON.stringify({ success: true,
   { status: 200, headers: { 'Content-Type': 'application/json' } });
 afterEach(() => { vi.restoreAllMocks(); window.localStorage.removeItem('cdms.locale'); });
 
-it('creates a bilingual event without requiring a timed check-in window', async () => {
+it('shows student and guest details in one simple register and prepares a fixed printable QR while closed', async () => {
+  localStorage.setItem('cdms.locale', 'en');
+  const event = { id: 18, public_id: '123e4567-e89b-42d3-a456-426614174000', type: 'lecture', title_ar: 'لقاء مفتوح', title_en: 'Open event',
+    location_ar: 'الكلية', location_en: 'Faculty', starts_at: '2026-12-06T10:00:00Z', ends_at: '2026-12-06T12:00:00Z', eligible_levels: [],
+    status: 'published', attendance_mode: 'simple', check_in_enabled: false, attendance_count: 2, presenters: [], poster_url: null };
+  vi.spyOn(window, 'fetch').mockImplementation(async input => {
+    const path = String(input);
+    if (path.includes('/auth/me')) return envelope({ id: 1, roles: ['RTA'], permissions: ['view', 'attendance.manage'].map(code => ({ code: 'student_events.' + code, scope: 'global' })) });
+    if (path.endsWith('/18/qr')) return envelope({ mode: 'simple', check_in_url: '/event-check-in/' + event.public_id, expires_at: null, check_in_enabled: false });
+    if (path.includes('/18/attendance')) return envelope({ data: [
+      { id: 1, student: null, attendee_type: 'student', attendee_name: 'Self-reported student', university_number: '22001234', source: 'static_qr', checked_in_at: event.starts_at },
+      { id: 2, student: null, attendee_type: 'guest', attendee_name: 'External guest', phone: '+970599123456', workplace: 'External Hospital', source: 'static_qr', checked_in_at: event.starts_at },
+    ], current_page: 1, last_page: 1, total: 2 });
+    if (path.includes('/student-events?')) return envelope({ data: [event], current_page: 1, last_page: 1, total: 1 });
+    throw new Error(path);
+  });
+  const print = vi.spyOn(window, 'print').mockImplementation(() => {});
+  renderWithProviders(<StudentEventsPage />);
+  await userEvent.click(await screen.findByRole('button', { name: /Register/ }));
+  expect(await screen.findByText('Self-reported student')).toBeVisible();
+  expect(screen.getByText('External guest')).toBeVisible();
+  expect(screen.getByText('+970599123456')).toBeVisible();
+  expect(screen.getByText(/External Hospital/)).toBeVisible();
+  expect(screen.queryByRole('button', { name: 'Add attendance' })).not.toBeInTheDocument();
+  await userEvent.click(screen.getAllByRole('button', { name: 'Check-in QR' }).at(-1)!);
+  expect(await screen.findByAltText('Fixed check-in QR code')).toBeVisible();
+  expect(QRCode.toDataURL).toHaveBeenCalledWith(window.location.origin + '/event-check-in/' + event.public_id, expect.anything());
+  fireEvent.load(screen.getByAltText('Hebron University · College of Medicine · Clinical Department'));
+  fireEvent.load(screen.getByAltText('Fixed event attendance QR'));
+  const printButton = screen.getByRole('button', { name: 'Print fixed QR' });
+  await waitFor(() => expect(printButton).toBeEnabled());
+  await userEvent.click(printButton); expect(print).toHaveBeenCalledOnce();
+  expect(screen.queryByText(/The code refreshes automatically/)).not.toBeInTheDocument();
+});
+
+it.each(['verified', 'simple'] as const)('creates a bilingual %s event without requiring a timed check-in window', async mode => {
   window.localStorage.setItem('cdms.locale', 'en');
   document.cookie = 'XSRF-TOKEN=test; path=/';
   let posted: Record<string, unknown> | null = null;
@@ -32,6 +67,7 @@ it('creates a bilingual event without requiring a timed check-in window', async 
   renderWithProviders(<StudentEventsPage />, { route: '/events' });
   await screen.findByRole('heading', { name: 'College events' });
   await userEvent.click(screen.getByRole('button', { name: 'New event' }));
+  await userEvent.selectOptions(screen.getByLabelText('Check-in method'), mode);
   const dialog = screen.getByRole('dialog');
   await userEvent.type(screen.getByLabelText('Arabic title'), 'ندوة طب');
   await userEvent.type(screen.getByLabelText('English title'), 'Medicine Seminar');
@@ -43,11 +79,13 @@ it('creates a bilingual event without requiring a timed check-in window', async 
   const poster = new File(['poster'], 'lecture.png', { type: 'image/png' });
   fireEvent.change(screen.getByLabelText('Choose event poster'), { target: { files: [poster] } });
   expect(dialog).toBeVisible();
-  expect(screen.getByLabelText('Year 4')).toBeChecked();
-  expect(screen.getByLabelText('Year 1')).not.toBeChecked();
-  await userEvent.click(screen.getByLabelText('Year 1'));
-  await userEvent.click(screen.getByLabelText('Year 6'));
-  expect(screen.getByLabelText('Year 6')).not.toBeChecked();
+  if (mode === 'verified') {
+    expect(screen.getByLabelText('Year 4')).toBeChecked();
+    expect(screen.getByLabelText('Year 1')).not.toBeChecked();
+    await userEvent.click(screen.getByLabelText('Year 1'));
+    await userEvent.click(screen.getByLabelText('Year 6'));
+    expect(screen.getByLabelText('Year 6')).not.toBeChecked();
+  } else expect(screen.queryByLabelText('Year 4')).not.toBeInTheDocument();
   // Date/time controls are native. Their local format is submitted without a timezone shift.
   fireEvent.change(screen.getByLabelText('Starts'), { target: { value: '2026-10-21T11:00' } });
   fireEvent.change(screen.getByLabelText('Ends'), { target: { value: '2026-10-21T12:00' } });
@@ -55,7 +93,8 @@ it('creates a bilingual event without requiring a timed check-in window', async 
   expect(screen.queryByLabelText('Check-in closes')).not.toBeInTheDocument();
   fireEvent.submit(document.querySelector('#student-event-form')!);
   await waitFor(() => expect(posted).toMatchObject({ title_ar: 'ندوة طب', title_en: 'Medicine Seminar',
-    starts_at: '2026-10-21 11:00:00', ends_at: '2026-10-21 12:00:00', eligible_levels: ['fourth','fifth','first'],
+    starts_at: '2026-10-21 11:00:00', ends_at: '2026-10-21 12:00:00', attendance_mode: mode,
+    eligible_levels: mode === 'simple' ? ['first','second','third','fourth','fifth','sixth'] : ['fourth','fifth','first'],
     presenters: [{ name_ar: 'د. شذى ملحم', name_en: 'Dr. Shatha Melhem', role_ar: '', role_en: '' }] }));
   await waitFor(() => expect(uploaded?.get('poster')).toBe(poster));
   expect(posted).not.toHaveProperty('check_in_opens_at');

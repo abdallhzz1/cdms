@@ -137,6 +137,15 @@ class AppServiceProvider extends ServiceProvider
             if ($identity !== '') $limits[] = Limit::perMinute(20)->by('event-scan-device:'.hash('sha256', $identity));
             return $limits;
         });
+        RateLimiter::for('student-event-simple', function (Request $request) {
+            $type = is_string($request->input('attendee_type')) ? $request->input('attendee_type') : '';
+            $value = $type === 'student' ? $request->input('university_number') : $request->input('phone');
+            $value = is_string($value) ? ($type === 'student'
+                ? \App\Http\Controllers\Api\V1\PublicSimpleEventAttendanceController::digits(trim($value))
+                : \App\Http\Controllers\Api\V1\PublicSimpleEventAttendanceController::phone($value)) : '';
+            return [Limit::perMinute(3000)->by('simple-event-ip:'.$request->ip()),
+                Limit::perMinute(20)->by('simple-event-entry:'.hash('sha256', $request->route('publicId').'|'.$type.'|'.$value))];
+        });
         RateLimiter::for('clinical-attendance-read', \App\Services\ClinicalAttendance\PublicAttendanceRateLimits::reads(...));
         RateLimiter::for('clinical-attendance-scan', \App\Services\ClinicalAttendance\PublicAttendanceRateLimits::scans(...));
         RateLimiter::for('clinical-attendance-otp-request', \App\Services\ClinicalAttendance\PublicAttendanceRateLimits::requestOtp(...));

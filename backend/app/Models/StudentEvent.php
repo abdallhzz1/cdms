@@ -10,7 +10,7 @@ class StudentEvent extends Model
     protected $fillable = ['public_id', 'type', 'title_ar', 'title_en', 'description_ar', 'description_en',
         'location_ar', 'location_en', 'starts_at', 'ends_at', 'check_in_opens_at', 'check_in_closes_at',
         'eligible_levels', 'status', 'check_in_enabled', 'check_in_opened_at', 'check_in_closed_at',
-        'presenters', 'poster_storage_path', 'poster_mime_type',
+        'presenters', 'poster_storage_path', 'poster_mime_type', 'attendance_mode',
         'created_by', 'updated_by'];
 
     protected $hidden = ['poster_storage_path', 'poster_mime_type'];

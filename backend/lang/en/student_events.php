@@ -1,6 +1,8 @@
 <?php
 
 return [
+    'mode_locked' => 'The check-in method cannot change after attendance has been recorded.',
+    'registration_voided' => 'This registration was voided. Please contact the event organizers.',
     'invalid_qr' => 'Invalid attendance code. Scan the code displayed for this event.',
     'expired_qr' => 'This code expired. Scan the refreshed code on the screen.',
     'unavailable' => 'This event is unavailable for check-in.',

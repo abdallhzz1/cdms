@@ -7,6 +7,7 @@ import { apiFetch } from '@/api/client';
 import { useAuth } from '@/auth/AuthContext';
 import { useI18n } from '@/i18n/I18nContext';
 import { Modal } from '@/components/ui/Modal';
+import { EventQrPrint } from '@/components/events/EventQrPrint';
 
 type Level = 'first' | 'second' | 'third' | 'fourth' | 'fifth' | 'sixth';
 type EventType = 'conference' | 'seminar' | 'lecture';
@@ -16,16 +17,16 @@ type StudentEvent = { id: number; public_id: string; type: EventType; title_ar: 
   description_ar: string | null; description_en: string | null; location_ar: string; location_en: string;
   starts_at: string; ends_at: string; check_in_enabled: boolean;
   eligible_levels: Level[]; presenters: Presenter[] | null; poster_url: string | null;
-  status: EventStatus; attendance_count: number };
+  status: EventStatus; attendance_count: number; attendance_mode?: 'verified' | 'simple' };
 type Page<T> = { data: T[]; current_page: number; last_page: number; total: number };
-type Attendance = { id: number; checked_in_at: string; source: 'qr' | 'manual';
-  student: { university_number: string; full_name_ar: string; full_name_en: string | null; academic_level: Level } };
+type Attendance = { id: number; checked_in_at: string; source: 'qr' | 'manual' | 'static_qr'; attendee_type?: 'student' | 'guest'; attendee_name?: string | null; university_number?: string | null; phone?: string | null; workplace?: string | null;
+  student?: { university_number: string; full_name_ar: string; full_name_en: string | null; academic_level: Level } | null };
 type EventForm = Pick<StudentEvent, 'type' | 'title_ar' | 'title_en' | 'description_ar' | 'description_en' | 'location_ar' | 'location_en' | 'eligible_levels'> &
-  { starts_at: string; ends_at: string; presenters: Presenter[] };
+  { starts_at: string; ends_at: string; presenters: Presenter[]; attendance_mode: 'verified' | 'simple' };
 
 const blank: EventForm = { type: 'lecture', title_ar: '', title_en: '', description_ar: '', description_en: '',
   location_ar: '', location_en: '', starts_at: '', ends_at: '',
-  eligible_levels: ['fourth', 'fifth', 'sixth'], presenters: [] };
+  eligible_levels: ['fourth', 'fifth', 'sixth'], presenters: [], attendance_mode: 'verified' };
 const toInput = (value: string) => new Date(value).toLocaleString('sv-SE', { timeZone: 'Asia/Hebron', hour12: false }).replace(' ', 'T').slice(0, 16);
 const toServer = (value: string) => value.replace('T', ' ') + ':00';
 
@@ -58,7 +59,7 @@ export function StudentEventsPage() {
     window.addEventListener('keydown', closeOnEscape, true);
     return () => window.removeEventListener('keydown', closeOnEscape, true);
   }, [qrExpanded]);
-  useEffect(() => { if (!showQr || !selected?.check_in_enabled) setQrExpanded(false); }, [showQr, selected?.id, selected?.check_in_enabled]);
+  useEffect(() => { if (!showQr || (!selected?.check_in_enabled && selected?.attendance_mode !== 'simple')) setQrExpanded(false); }, [showQr, selected?.id, selected?.check_in_enabled, selected?.attendance_mode]);
   const date = (value: string) => new Intl.DateTimeFormat(ar ? 'ar-PS' : 'en-GB',
     { timeZone: 'Asia/Hebron', weekday: 'short', day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }).format(new Date(value));
   const title = (event: StudentEvent) => ar ? event.title_ar : event.title_en;
@@ -67,6 +68,7 @@ export function StudentEventsPage() {
   const levelLabel = (level: Level) => ({ first: tr('الأولى', 'Year 1'), second: tr('الثانية', 'Year 2'),
     third: tr('الثالثة', 'Year 3'), fourth: tr('الرابعة', 'Year 4'),
     fifth: tr('الخامسة', 'Year 5'), sixth: tr('السادسة', 'Year 6') })[level];
+  const attendeeName = (item: Attendance) => item.attendee_name || (ar ? item.student?.full_name_ar : item.student?.full_name_en || item.student?.full_name_ar) || '—';
   const list = useQuery({ queryKey: ['student-events', scope, search, page], queryFn: () => apiFetch<Page<StudentEvent>>(
     `/student-events?scope=${scope}&search=${encodeURIComponent(search)}&page=${page}`) });
   const roster = useQuery({ queryKey: ['student-event-attendance', selected?.id, rosterPage], queryFn: () => apiFetch<Page<Attendance>>(
@@ -92,7 +94,7 @@ export function StudentEventsPage() {
       description_ar: event.description_ar || '', description_en: event.description_en || '',
       location_ar: event.location_ar, location_en: event.location_en, starts_at: toInput(event.starts_at),
       ends_at: toInput(event.ends_at), eligible_levels: event.eligible_levels,
-      presenters: (event.presenters ?? []).map(person => ({ ...person })) } :
+      presenters: (event.presenters ?? []).map(person => ({ ...person })), attendance_mode: event.attendance_mode ?? 'verified' } :
       { ...blank, eligible_levels: [...blank.eligible_levels], presenters: [] });
     setEditing(event ?? 'new'); setPosterFile(null); setError('');
   };
@@ -101,7 +103,7 @@ export function StudentEventsPage() {
   };
   const save = async (e: FormEvent) => {
     e.preventDefault();
-    const payload = { ...form, starts_at: toServer(form.starts_at), ends_at: toServer(form.ends_at) };
+    const payload = { ...form, eligible_levels: form.attendance_mode === 'simple' ? ['first','second','third','fourth','fifth','sixth'] : form.eligible_levels, starts_at: toServer(form.starts_at), ends_at: toServer(form.ends_at) };
     const wasNew = editing === 'new';
     const ok = await run(async () => {
       const saved = await apiFetch<StudentEvent>(`/student-events${editing && !wasNew ? `/${editing.id}` : ''}`,
@@ -167,13 +169,14 @@ export function StudentEventsPage() {
         rows.push(...response.data); last = response.last_page; current++;
       } while (current <= last);
       const safe = (value: string) => {
-        const escaped = /^[=+\-@]/.test(value) ? `'${value}` : value;
+        const escaped = /^[\s\x00-\x1F]*[=+\-@]/.test(value) ? `'${value}` : value;
         return `"${escaped.replace(/"/g, '""')}"`;
       };
       const csv = [
-        [tr('الرقم الجامعي','University number'),tr('الاسم','Name'),tr('السنة','Year'),tr('وقت الحضور','Checked in at'),tr('المصدر','Source')].map(safe).join(','),
-        ...rows.map(row => [row.student.university_number, ar ? row.student.full_name_ar : row.student.full_name_en || row.student.full_name_ar,
-          levelLabel(row.student.academic_level), date(row.checked_in_at), row.source].map(safe).join(',')),
+        [tr('الصفة','Attendee type'),tr('الاسم','Name'),tr('الرقم الجامعي','University number'),tr('الهاتف','Phone'),tr('جهة العمل','Workplace'),tr('السنة','Year'),tr('وقت الحضور','Checked in at'),tr('المصدر','Source')].map(safe).join(','),
+        ...rows.map(row => [row.attendee_type === 'guest' ? tr('ضيف خارجي','Guest') : tr('طالب','Student'), attendeeName(row),
+          row.university_number ?? row.student?.university_number ?? '', row.phone ?? '', row.workplace ?? '',
+          row.student?.academic_level ? levelLabel(row.student.academic_level) : '', date(row.checked_in_at), row.source].map(safe).join(',')),
       ].join('\r\n');
       const url = URL.createObjectURL(new Blob(['\uFEFF', reportCsvHeading, csv], { type: 'text/csv;charset=utf-8' }));
       const anchor = document.createElement('a'); anchor.href = url; anchor.download = `student-event-${event.id}-attendance.csv`;
@@ -182,14 +185,16 @@ export function StudentEventsPage() {
     finally { setBusy(false); }
   };
   useEffect(() => {
-    if (!showQr || !selected?.check_in_enabled) return;
+    if (!showQr || !selected || (!selected.check_in_enabled && selected.attendance_mode !== 'simple')) return;
     let stopped = false;
     const refreshQr = async () => {
       try {
-        const result = await apiFetch<{ token: string; expires_at: string }>(`/student-events/${selected.id}/qr`);
-        const link = `${window.location.origin}/event-check-in?qr=${encodeURIComponent(result.token)}`;
-        const image = await QRCode.toDataURL(link, { width: 880, margin: 2, color: { dark: '#164e53', light: '#ffffff' } });
-        if (!stopped) { setQrImage(image); setQrExpiry(result.expires_at); setQrError(''); }
+        const result = await apiFetch<{ token?: string; expires_at?: string | null; check_in_url?: string; check_in_enabled?: boolean }>(`/student-events/${selected.id}/qr`);
+        const simple = selected.attendance_mode === 'simple';
+        const link = simple ? new URL(result.check_in_url ?? '/event-check-in/'+selected.public_id, window.location.origin).href : window.location.origin+'/event-check-in?qr='+encodeURIComponent(result.token ?? '');
+        if (simple && typeof result.check_in_enabled === 'boolean') setSelected(current => current?.id === selected.id && current.check_in_enabled !== result.check_in_enabled ? { ...current, check_in_enabled: result.check_in_enabled! } : current);
+        const image = await QRCode.toDataURL(link, { width: 880, margin: 2, color: { dark: simple ? '#000000' : '#164e53', light: '#ffffff' } });
+        if (!stopped) { setQrImage(image); setQrExpiry(result.expires_at ?? ''); setQrError(''); }
       } catch (exception) {
         if (stopped) return;
         setQrImage('');
@@ -244,14 +249,14 @@ export function StudentEventsPage() {
 
     <Modal isOpen={Boolean(editing)} onClose={() => setEditing(null)} title={editing === 'new' ? tr('إضافة فعالية','Create event') : tr('تعديل الفعالية','Edit event')} maxWidth="2xl">
       <form id="student-event-form" onSubmit={save} className="space-y-5 text-sm">
-        <div className="grid gap-3 sm:grid-cols-2"><label>{tr('نوع الفعالية','Event type')}<select value={form.type} onChange={e => setForm({ ...form, type: e.target.value as EventType })} className={field}><option value="lecture">{tr('محاضرة','Lecture')}</option><option value="seminar">{tr('ندوة','Seminar')}</option><option value="conference">{tr('مؤتمر','Conference')}</option></select></label></div>
+        <div className="grid gap-3 sm:grid-cols-2"><label>{tr('نوع الفعالية','Event type')}<select value={form.type} onChange={e => setForm({ ...form, type: e.target.value as EventType })} className={field}><option value="lecture">{tr('محاضرة','Lecture')}</option><option value="seminar">{tr('ندوة','Seminar')}</option><option value="conference">{tr('مؤتمر','Conference')}</option></select></label><label>{tr('آلية الحضور','Check-in method')}<select value={form.attendance_mode} onChange={e => setForm({ ...form, attendance_mode: e.target.value as 'verified' | 'simple' })} className={field}><option value="verified">{tr('حضور موثّق للطلبة','Verified student check-in')}</option><option value="simple">{tr('حضور مبسّط — رمز ثابت','Simple check-in — fixed QR')}</option></select></label></div>
         <div className="grid gap-3 sm:grid-cols-2"><label>{tr('العنوان بالعربية','Arabic title')}<input required lang="ar" value={form.title_ar} onChange={e => setForm({ ...form, title_ar: e.target.value })} className={field}/></label><label>{tr('العنوان بالإنجليزية','English title')}<input required lang="en" dir="ltr" value={form.title_en} onChange={e => setForm({ ...form, title_en: e.target.value })} className={field}/></label></div>
         <div className="grid gap-3 sm:grid-cols-2"><label>{tr('المكان بالعربية','Arabic location')}<input required value={form.location_ar} onChange={e => setForm({ ...form, location_ar: e.target.value })} className={field}/></label><label>{tr('المكان بالإنجليزية','English location')}<input required dir="ltr" value={form.location_en} onChange={e => setForm({ ...form, location_en: e.target.value })} className={field}/></label></div>
         <div className="grid gap-3 sm:grid-cols-2"><label>{tr('البداية','Starts')}<input required type="datetime-local" value={form.starts_at} onChange={e => {
           const start = e.target.value; const end = start ? new Date(new Date(start).getTime()+60*60*1000).toLocaleString('sv-SE').replace(' ','T').slice(0,16) : '';
           setForm({ ...form, starts_at: start, ends_at: form.ends_at || end }); }} className={field}/></label>
           <label>{tr('النهاية','Ends')}<input required type="datetime-local" value={form.ends_at} onChange={e => setForm({ ...form, ends_at: e.target.value })} className={field}/></label></div>
-        <fieldset><legend className="mb-2 font-semibold">{tr('السنوات المشاركة','Eligible years')}</legend><div className="flex flex-wrap gap-2">{(['first','second','third','fourth','fifth','sixth'] as Level[]).map(level => <label key={level} className="flex cursor-pointer items-center gap-2 rounded-xl border border-slate-200 px-3 py-2"><input type="checkbox" checked={form.eligible_levels.includes(level)} onChange={e => setForm({ ...form, eligible_levels: e.target.checked ? [...form.eligible_levels, level] : form.eligible_levels.filter(item => item !== level) })}/>{levelLabel(level)}</label>)}</div></fieldset>
+        {form.attendance_mode === 'verified' && <fieldset><legend className="mb-2 font-semibold">{tr('السنوات المشاركة','Eligible years')}</legend><div className="flex flex-wrap gap-2">{(['first','second','third','fourth','fifth','sixth'] as Level[]).map(level => <label key={level} className="flex cursor-pointer items-center gap-2 rounded-xl border border-slate-200 px-3 py-2"><input type="checkbox" checked={form.eligible_levels.includes(level)} onChange={e => setForm({ ...form, eligible_levels: e.target.checked ? [...form.eligible_levels, level] : form.eligible_levels.filter(item => item !== level) })}/>{levelLabel(level)}</label>)}</div></fieldset>}
         <section className="space-y-3 rounded-2xl border border-slate-200 p-3 sm:p-4"><div className="flex flex-wrap items-center justify-between gap-2"><div><h3 className="font-bold">{tr('المحاضرون والمقدّمون','Speakers & presenters')}</h3><p className="mt-1 text-xs text-slate-500">{tr('أضف شخصًا أو أكثر بالترتيب الذي تريد عرضه.', 'Add one or more people in display order.')}</p></div>
           <button type="button" disabled={form.presenters.length >= 10} onClick={() => setForm(current => ({ ...current, presenters: [...current.presenters, { name_ar: '', name_en: '', role_ar: '', role_en: '' }] }))} className={`${pill} disabled:opacity-50`}>{tr('إضافة مقدّم','Add presenter')}</button></div>
           {form.presenters.map((person, index) => <div key={index} className="rounded-xl bg-slate-50 p-3"><div className="flex items-center justify-between"><span className="text-xs font-bold text-slate-600">{tr('المقدّم', 'Presenter')} {index + 1}</span><button type="button" onClick={() => setForm(current => ({ ...current, presenters: current.presenters.filter((_, i) => i !== index) }))} className="text-xs font-semibold text-rose-700">{tr('إزالة','Remove')}</button></div>
@@ -272,7 +277,7 @@ export function StudentEventsPage() {
     </Modal>
 
     <Modal isOpen={Boolean(selected)} onClose={() => { setSelected(null); setShowQr(false); setShowPoster(false); setQrExpanded(false); }} title={selected ? title(selected) : ''} maxWidth="2xl">
-      {selected && <div className="space-y-5 text-sm"><div className="flex flex-wrap items-center gap-2 text-xs text-slate-600"><span>{date(selected.starts_at)}</span><span>·</span><span>{location(selected)}</span><span>·</span><span>{selected.eligible_levels.map(levelLabel).join(ar ? '، ' : ', ')}</span></div>
+      {selected && <div className="space-y-5 text-sm"><div className="flex flex-wrap items-center gap-2 text-xs text-slate-600"><span>{date(selected.starts_at)}</span><span>·</span><span>{location(selected)}</span><span>·</span><span>{selected.attendance_mode === 'simple' ? tr('طلبة وضيوف · حضور مبسّط','Students and guests · simple check-in') : selected.eligible_levels.map(levelLabel).join(ar ? '، ' : ', ')}</span></div>
         {Boolean(selected.presenters?.length) && <section className="rounded-xl bg-slate-50 p-3"><h3 className="mb-2 text-xs font-bold text-slate-600">{tr('المحاضرون والمقدّمون','Speakers & presenters')}</h3><div className="flex flex-wrap gap-2">{selected.presenters!.map((person, index) => <div key={index} className="rounded-lg border border-slate-200 bg-white px-3 py-2"><b className="block text-sm">{ar ? person.name_ar : person.name_en}</b>{(ar ? person.role_ar : person.role_en) && <small className="text-slate-500">{ar ? person.role_ar : person.role_en}</small>}</div>)}</div></section>}
         <div className="flex flex-wrap gap-2"><button onClick={() => { setShowQr(false); setShowPoster(false); }} className={`${pill} ${!showQr && !showPoster ? 'border-teal-500 bg-teal-50 text-teal-800' : ''}`}>{tr('كشف الحضور','Attendance register')}</button>
           {selected.poster_url && <button onClick={() => { setShowQr(false); setShowPoster(true); }} className={`${pill} ${showPoster ? 'border-teal-500 bg-teal-50 text-teal-800' : ''}`}>{tr('البوستر','Poster')}</button>}
@@ -283,33 +288,35 @@ export function StudentEventsPage() {
         {showPoster && selected.poster_url ? <div className="rounded-2xl bg-slate-50 p-3 text-center sm:p-5"><img src={selected.poster_url} alt={tr('بوستر الفعالية','Event poster')} className="mx-auto max-h-[65vh] w-auto max-w-full rounded-xl object-contain shadow-sm"/><button type="button" onClick={() => setPosterPreviewUrl(selected.poster_url)} className="mt-4 inline-block text-sm font-bold text-teal-800 underline">{tr('فتح البوستر بالحجم الكامل','Open full-size poster')}</button></div> : showQr ? <div className="rounded-2xl bg-teal-50 p-5 text-center">
           <p className={`font-bold ${selected.check_in_enabled ? 'text-emerald-800' : 'text-slate-700'}`}>{selected.check_in_enabled ? tr('الحضور مفتوح الآن','Check-in is open now') : tr('الحضور مغلق الآن','Check-in is closed')}</p>
           {can('student_events.attendance.manage') && <button type="button" disabled={busy} onClick={() => void toggleCheckIn(selected)} className={`mt-4 min-h-11 rounded-xl px-5 py-2.5 font-bold text-white disabled:opacity-50 ${selected.check_in_enabled ? 'bg-rose-700 hover:bg-rose-800' : 'bg-teal-700 hover:bg-teal-800'}`}>{selected.check_in_enabled ? tr('إغلاق الحضور وإيقاف الباركود','Close check-in and disable QR') : tr('فتح الحضور وإظهار الباركود','Open check-in and show QR')}</button>}
-          {selected.check_in_enabled ? <><p className="mt-5 font-bold text-teal-900">{tr('امسح الرمز لتسجيل حضور هذه الفعالية','Scan to check in to this event')}</p>
-            {qrImage ? <img src={qrImage} alt={tr('رمز الحضور المتجدد','Rotating check-in QR code')} className="mx-auto my-4 w-56 rounded-2xl bg-white p-3 shadow-sm sm:w-72"/> : <p className="my-8 text-rose-700">{qrError || tr('جارٍ تجهيز الرمز…','Preparing QR code…')}</p>}
+          {selected.check_in_enabled || selected.attendance_mode === 'simple' ? <><p className="mt-5 font-bold text-teal-900">{tr('امسح الرمز لتسجيل حضور هذه الفعالية','Scan to check in to this event')}</p>
+            {qrImage ? <img src={qrImage} alt={selected.attendance_mode === 'simple' ? tr('رمز الحضور الثابت','Fixed check-in QR code') : tr('رمز الحضور المتجدد','Rotating check-in QR code')} className="mx-auto my-4 w-56 rounded-2xl bg-white p-3 shadow-sm sm:w-72"/> : <p className="my-8 text-rose-700">{qrError || tr('جارٍ تجهيز الرمز…','Preparing QR code…')}</p>}
             <button type="button" onClick={() => setQrExpanded(true)} className="mx-auto mb-4 inline-flex min-h-10 items-center gap-2 rounded-xl border border-teal-200 bg-white px-4 py-2 text-xs font-bold text-teal-800 shadow-sm hover:bg-teal-50"><Expand className="h-4 w-4"/>{tr('تكبير الرمز بملء الشاشة','Show QR full screen')}</button>
+            {selected.attendance_mode === 'simple' && qrImage && <EventQrPrint key={selected.id} title={title(selected)} location={location(selected)} date={date(selected.starts_at)} image={qrImage} url={window.location.origin+'/event-check-in/'+selected.public_id} ar={ar} />}
             <p aria-live="polite" className="mb-3 text-sm font-bold text-teal-900">{tr('المسجلون الآن', 'Checked in')}: {roster.data?.total ?? selected.attendance_count}</p>
-            <p className="text-xs text-teal-800">{tr('يتجدد الرمز تلقائيًا. لا تشارك صورته أو رابطه.','The code refreshes automatically. Do not share its image or link.')}</p><small className="mt-2 block text-teal-700">{qrExpiry ? tr('تنتهي صلاحية الرمز', 'Code expires') + ': ' + new Date(qrExpiry).toLocaleTimeString(ar ? 'ar-PS' : 'en-GB') : ''}</small></> :
+            <p className="text-xs text-teal-800">{selected.attendance_mode === 'simple' ? tr('رمز ثابت قابل للطباعة للطلبة والضيوف.','A fixed, printable code for students and guests.') : tr('يتجدد الرمز تلقائيًا. لا تشارك صورته أو رابطه.','The code refreshes automatically. Do not share its image or link.')}</p><small className="mt-2 block text-teal-700">{qrExpiry ? tr('تنتهي صلاحية الرمز', 'Code expires') + ': ' + new Date(qrExpiry).toLocaleTimeString(ar ? 'ar-PS' : 'en-GB') : ''}</small></> :
             <p className="mt-4 text-xs text-slate-600">{tr('النشر لا يفتح الحضور تلقائيًا. اضغط فتح الحضور عند جاهزيتك؛ لا يقيّده وقت الفعالية.', 'Publishing does not open check-in. Open it when you are ready; the event schedule does not restrict it.')}</p>}</div> : <>
           <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-slate-50 p-3 font-bold"><span>{tr('الحضور المسجل','Recorded attendance')} · {roster.data?.total ?? selected.attendance_count}</span><button disabled={busy} onClick={() => void exportRoster(selected)} className={pill}>{tr('تصدير الكشف CSV','Export CSV')}</button></div>
-          {can('student_events.attendance.manage') && <form onSubmit={async e => { e.preventDefault(); const ok = await run(() => apiFetch(`/student-events/${selected.id}/attendance`, { method: 'POST', body: { university_number: manualNumber, reason } }), tr('تم إضافة الحضور.', 'Attendance added.')); if (ok) { setManualNumber(''); setReason(''); } }} className="grid gap-2 rounded-xl border border-slate-200 p-3 sm:grid-cols-[1fr_2fr_auto]">
+          {can('student_events.attendance.manage') && selected.attendance_mode !== 'simple' && <form onSubmit={async e => { e.preventDefault(); const ok = await run(() => apiFetch(`/student-events/${selected.id}/attendance`, { method: 'POST', body: { university_number: manualNumber, reason } }), tr('تم إضافة الحضور.', 'Attendance added.')); if (ok) { setManualNumber(''); setReason(''); } }} className="grid gap-2 rounded-xl border border-slate-200 p-3 sm:grid-cols-[1fr_2fr_auto]">
             <input required value={manualNumber} onChange={e => setManualNumber(e.target.value.replace(/\D/g,''))} placeholder={tr('الرقم الجامعي','University number')} aria-label={tr('الرقم الجامعي','University number')} className={field}/>
             <input required minLength={10} value={reason} onChange={e => setReason(e.target.value)} placeholder={tr('سبب الإضافة اليدوية','Reason for manual correction')} aria-label={tr('سبب الإضافة اليدوية','Reason for manual correction')} className={field}/>
             <button disabled={busy} className="mt-1.5 rounded-xl bg-teal-700 px-4 py-2 font-bold text-white disabled:opacity-50">{tr('إضافة حضور','Add attendance')}</button></form>}
           {roster.isLoading ? <p className="text-slate-500">{tr('جارٍ تحميل الكشف…','Loading register…')}</p> : roster.isError ? <p className="text-rose-700">{tr('تعذر تحميل الكشف.','Could not load register.')}</p> : !roster.data?.data.length ? <p className="rounded-xl border border-dashed border-slate-200 p-7 text-center text-slate-500">{tr('لم يسجل حضور بعد.','No check-ins yet.')}</p> :
-            <div className="max-h-72 divide-y divide-slate-100 overflow-y-auto rounded-xl border border-slate-200">{roster.data.data.map(item => <div key={item.id} className="flex flex-wrap items-center justify-between gap-2 p-3"><div><b className="block text-xs">{ar ? item.student.full_name_ar : item.student.full_name_en || item.student.full_name_ar}</b><small className="text-slate-500" dir="ltr">{item.student.university_number} · {levelLabel(item.student.academic_level)}</small></div><div className="flex items-center gap-2"><small className="text-slate-500">{item.source === 'qr' ? tr('باركود','QR') : tr('يدوي','Manual')} · {new Date(item.checked_in_at).toLocaleTimeString(ar ? 'ar-PS' : 'en-GB')}</small>
+            <div className="max-h-80 divide-y divide-slate-100 overflow-y-auto rounded-xl border border-slate-200">{roster.data.data.map(item => <div key={item.id} className="flex flex-wrap items-center justify-between gap-2 p-3"><div className="min-w-0"><div className="flex flex-wrap items-center gap-2"><b className="break-words text-xs">{attendeeName(item)}</b>{selected.attendance_mode === 'simple' && <span className="rounded-md bg-slate-100 px-1.5 py-0.5 text-[10px] text-slate-600">{item.attendee_type === 'guest' ? tr('ضيف خارجي','Guest') : tr('طالب','Student')}</span>}</div><small className="mt-1 block text-slate-500"><bdi dir="ltr">{item.attendee_type === 'guest' ? item.phone : item.university_number ?? item.student?.university_number}</bdi>{item.student?.academic_level && <> · {levelLabel(item.student.academic_level)}</>}</small>{item.workplace && <small className="mt-1 block break-words text-slate-500">{tr('جهة العمل:','Workplace:')} {item.workplace}</small>}</div><div className="flex items-center gap-2"><small className="text-slate-500">{item.source === 'static_qr' ? tr('رمز ثابت','Fixed QR') : item.source === 'qr' ? tr('باركود','QR') : tr('يدوي','Manual')} · {new Date(item.checked_in_at).toLocaleTimeString(ar ? 'ar-PS' : 'en-GB')}</small>
               {can('student_events.attendance.manage') && <button type="button" aria-label={tr('إلغاء حضور الطالب','Void attendance')} onClick={async () => { const why = window.prompt(tr('سبب إلغاء الحضور (10 أحرف على الأقل):','Reason for voiding (at least 10 characters):')); if (why && why.trim().length >= 10) await run(() => apiFetch(`/student-events/${selected.id}/attendance/${item.id}/void`, { method: 'POST', body: { reason: why } }), tr('تم إلغاء الحضور مع حفظ سجل التدقيق.','Attendance voided with audit record.')); }} className="rounded-lg p-1.5 text-slate-400 hover:bg-rose-50 hover:text-rose-700"><X className="h-4 w-4"/></button>}</div></div>)}</div>}
+
           {roster.data && roster.data.last_page > 1 && <div className="flex items-center justify-center gap-3"><button disabled={rosterPage <= 1} onClick={() => setRosterPage(rosterPage-1)} className={pill}>{tr('السابق','Previous')}</button><span className="text-xs">{rosterPage} / {roster.data.last_page}</span><button disabled={rosterPage >= roster.data.last_page} onClick={() => setRosterPage(rosterPage+1)} className={pill}>{tr('التالي','Next')}</button></div>}
         </>}
         {error && <p role="alert" className="rounded-xl bg-rose-50 p-3 text-rose-700">{error}</p>}{notice && <p role="status" className="flex items-center gap-2 rounded-xl bg-emerald-50 p-3 text-emerald-800"><CheckCircle2 className="h-4 w-4"/>{notice}</p>}
       </div>}
     </Modal>
-    {qrExpanded && selected?.check_in_enabled && showQr && <div role="dialog" aria-modal="true" aria-label={tr('رمز الحضور بملء الشاشة','Full-screen check-in QR')} onClick={() => setQrExpanded(false)} className="fixed inset-0 z-[80] flex min-h-[100dvh] flex-col items-center justify-center bg-white px-4 pb-[max(1rem,env(safe-area-inset-bottom))] pt-[max(4rem,env(safe-area-inset-top))] text-center">
+    {qrExpanded && selected && (selected.check_in_enabled || selected.attendance_mode === 'simple') && showQr && <div role="dialog" aria-modal="true" aria-label={tr('رمز الحضور بملء الشاشة','Full-screen check-in QR')} onClick={() => setQrExpanded(false)} className="fixed inset-0 z-[80] flex min-h-[100dvh] flex-col items-center justify-center bg-white px-4 pb-[max(1rem,env(safe-area-inset-bottom))] pt-[max(4rem,env(safe-area-inset-top))] text-center">
       <button type="button" autoFocus onClick={() => setQrExpanded(false)} aria-label={tr('إغلاق الرمز المكبر','Close enlarged QR')} className="absolute end-4 top-[max(1rem,env(safe-area-inset-top))] grid h-11 w-11 place-items-center rounded-xl border border-slate-200 bg-white text-slate-700 shadow-sm hover:bg-slate-50"><X className="h-5 w-5"/></button>
       <h2 className="max-w-full break-words text-base font-black text-slate-900 sm:text-lg">{tr('رمز حضور الفعالية','Event check-in QR')}</h2>
       <p className="mt-1 max-w-full break-words text-sm text-slate-600">{title(selected)}</p>
       <div onClick={event => event.stopPropagation()} className="mt-5 grid aspect-square w-[min(86vw,68dvh,620px)] place-items-center rounded-3xl border border-teal-100 bg-white p-3 shadow-sm sm:p-5">
         {qrImage ? <img src={qrImage} alt={tr('رمز حضور الفعالية المكبر','Enlarged event check-in QR')} className="h-full w-full object-contain"/> : <p className="px-5 text-sm font-bold text-slate-500">{qrError || tr('جارٍ تجهيز الرمز…','Preparing QR code…')}</p>}
       </div>
-      <p className="mt-4 text-xs font-semibold text-teal-800">{tr('يتجدد الرمز تلقائيًا. اعرضه للطلبة لمسح الحضور.','The QR refreshes automatically. Show it to students to check in.')}</p>
+      <p className="mt-4 text-xs font-semibold text-teal-800">{selected.attendance_mode === 'simple' ? tr('رمز حضور ثابت للطلبة والضيوف.','Fixed check-in code for students and guests.') : tr('يتجدد الرمز تلقائيًا. اعرضه للطلبة لمسح الحضور.','The QR refreshes automatically. Show it to students to check in.')}</p>
       {qrExpiry && <p className="mt-1 text-[11px] text-slate-500">{tr('انتهاء الرمز الحالي:', 'Current code expires:')} {new Date(qrExpiry).toLocaleTimeString(ar ? 'ar-PS' : 'en-GB')}</p>}
     </div>}
     <Modal isOpen={Boolean(publishTarget)} onClose={() => setPublishTarget(null)} title={tr('نشر الفعالية','Publish event')} maxWidth="lg">

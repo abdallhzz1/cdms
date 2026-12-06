@@ -61,20 +61,26 @@ class StudentEventController extends Controller
     {
         if ($event->status === 'archived') throw ValidationException::withMessages(['event' => [__('student_events.unavailable')]]);
         $data = $this->validated($request);
-        if ($event->attendances()->whereNull('voided_at')->exists()) {
-            foreach (['starts_at', 'ends_at', 'eligible_levels'] as $field) {
-                if ($field === 'eligible_levels' ? array_diff($data[$field], $event->$field) || array_diff($event->$field, $data[$field])
-                    : ! $event->$field->equalTo($data[$field])) {
-                    throw ValidationException::withMessages([$field => [__('student_events.immutable_roster')]]);
+        $updated = DB::transaction(function () use ($request, $event, $data) {
+            $locked = StudentEvent::whereKey($event->id)->lockForUpdate()->firstOrFail();
+            if ($locked->status === 'archived') throw ValidationException::withMessages(['event' => [__('student_events.unavailable')]]);
+            if ($locked->attendance_mode !== $data['attendance_mode'] && $locked->attendances()->exists()) {
+                throw ValidationException::withMessages(['attendance_mode' => [__('student_events.mode_locked')]]);
+            }
+            if ($locked->attendances()->whereNull('voided_at')->exists()) {
+                foreach (['starts_at', 'ends_at', 'eligible_levels'] as $field) {
+                    if ($field === 'eligible_levels' ? array_diff($data[$field], $locked->$field) || array_diff($locked->$field, $data[$field])
+                        : ! $locked->$field->equalTo($data[$field])) {
+                        throw ValidationException::withMessages([$field => [__('student_events.immutable_roster')]]);
+                    }
                 }
             }
-        }
-        DB::transaction(function () use ($request, $event, $data) {
-            $before = $event->toArray();
-            $event->update([...$data, 'updated_by' => $request->user()->id]);
-            $this->audit($request, 'student_event.updated', $event, ['before' => $before, 'after' => $event->toArray()]);
+            $before = $locked->toArray();
+            $locked->update([...$data, 'updated_by' => $request->user()->id]);
+            $this->audit($request, 'student_event.updated', $locked, ['before' => $before, 'after' => $locked->toArray()]);
+            return $locked;
         });
-        return ApiResponse::success($event);
+        return ApiResponse::success($updated);
     }
 
     public function status(Request $request, StudentEvent $event): JsonResponse
@@ -196,6 +202,10 @@ class StudentEventController extends Controller
     public function qr(StudentEvent $event, StudentEventQrService $qr): JsonResponse
     {
         if ($event->status !== 'published') throw ValidationException::withMessages(['event' => [__('student_events.unavailable')]]);
+        if ($event->attendance_mode === 'simple') return ApiResponse::success([
+            'mode' => 'simple', 'check_in_url' => '/event-check-in/'.$event->public_id,
+            'expires_at' => null, 'check_in_enabled' => $event->check_in_enabled,
+        ]);
         if (!$event->check_in_enabled)
             throw ValidationException::withMessages(['event' => [__('student_events.window_closed')]]);
         return ApiResponse::success($qr->issue($event));
@@ -267,13 +277,15 @@ class StudentEventController extends Controller
 
     private function validated(Request $request): array
     {
+        $mode = $request->input('attendance_mode', $request->route('event')?->attendance_mode ?? 'verified');
         $data = $request->validate([
+            'attendance_mode' => ['sometimes', 'required', Rule::in(['verified', 'simple'])],
             'type' => ['required', Rule::in(['conference', 'seminar', 'lecture'])],
             'title_ar' => ['required', 'string', 'max:255'], 'title_en' => ['required', 'string', 'max:255'],
             'description_ar' => ['nullable', 'string', 'max:5000'], 'description_en' => ['nullable', 'string', 'max:5000'],
             'location_ar' => ['required', 'string', 'max:255'], 'location_en' => ['required', 'string', 'max:255'],
             'starts_at' => ['required', 'date'], 'ends_at' => ['required', 'date', 'after:starts_at'],
-            'eligible_levels' => ['required', 'array', 'min:1', 'max:6'],
+            'eligible_levels' => [$mode === 'simple' ? 'sometimes' : 'required', 'array', 'min:1', 'max:6'],
             'eligible_levels.*' => ['required', Rule::in(['first', 'second', 'third', 'fourth', 'fifth', 'sixth'])],
             'presenters' => ['sometimes', 'array', 'max:10'],
             'presenters.*.name_ar' => ['required', 'string', 'max:150'],
@@ -281,7 +293,8 @@ class StudentEventController extends Controller
             'presenters.*.role_ar' => ['nullable', 'string', 'max:150'],
             'presenters.*.role_en' => ['nullable', 'string', 'max:150'],
         ]);
-        $data['eligible_levels'] = array_values(array_unique($data['eligible_levels']));
+        $data['attendance_mode'] = $mode;
+        $data['eligible_levels'] = $mode === 'simple' ? ['first', 'second', 'third', 'fourth', 'fifth', 'sixth'] : array_values(array_unique($data['eligible_levels']));
         if (array_key_exists('presenters', $data)) {
             $data['presenters'] = array_map(fn (array $person): array => [
                 'name_ar' => trim($person['name_ar']), 'name_en' => trim($person['name_en']),

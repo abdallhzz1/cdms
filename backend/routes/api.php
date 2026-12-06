@@ -131,6 +131,12 @@ Route::prefix('v1')->name('api.v1.')->group(function () {
             Route::post('forget', [$controller, 'forget'])->middleware('throttle:clinical-portal-read');
         });
         Route::prefix('student-events')->group(function () {
+            Route::get('simple/{publicId}', [\App\Http\Controllers\Api\V1\PublicSimpleEventAttendanceController::class, 'show'])
+                ->whereUuid('publicId')->withoutMiddleware(EnsureFrontendRequestsAreStateful::class)
+                ->middleware([\App\Http\Middleware\ClinicalPortalPrivacy::class, 'throttle:student-event-scan']);
+            Route::post('simple/{publicId}', [\App\Http\Controllers\Api\V1\PublicSimpleEventAttendanceController::class, 'store'])
+                ->whereUuid('publicId')->withoutMiddleware(EnsureFrontendRequestsAreStateful::class)
+                ->middleware([\App\Http\Middleware\ClinicalPortalPrivacy::class, 'throttle:student-event-simple']);
             Route::get('posters/{publicId}', [PublicStudentEventController::class, 'poster'])
                 ->whereUuid('publicId')->middleware('throttle:operational-read')
                 // A stale staff session must not turn a published public image into a 401 JSON page.

@@ -31,7 +31,7 @@ class StudentEventQrService
             throw ValidationException::withMessages(['qr_token' => [__('student_events.expired_qr')]]);
         }
         $event = StudentEvent::where('public_id', $claims['event'])->first();
-        if (!$event || $event->status !== 'published')
+        if (!$event || $event->status !== 'published' || $event->attendance_mode === 'simple')
             throw ValidationException::withMessages(['qr_token' => [__('student_events.unavailable')]]);
         if (!$event->check_in_enabled)
             throw ValidationException::withMessages(['qr_token' => [__('student_events.window_closed')]]);
