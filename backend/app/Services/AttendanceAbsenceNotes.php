@@ -54,8 +54,8 @@ class AttendanceAbsenceNotes
                 $breaks = $assignment->distributionVersion?->breaks ?? [];
                 $date = $session->session_date->toDateString();
 
-                return $date >= $calculator->calculateBlockStartDate($start, (int) $block->from_week, $breaks)
-                    && $date <= $calculator->calculateBlockEndDate($start, (int) $block->to_week, $breaks);
+                return $date >= $calculator->calculateClinicalBlockStartDate($start, (int) $block->from_week, $breaks)
+                    && $date <= $calculator->calculateClinicalBlockEndDate($start, (int) $block->to_week, $breaks);
             });
             abort_unless($allowed, 403);
         }

@@ -450,7 +450,7 @@ describe('clinical supervisor workspace',()=>{
     renderWithProviders(<SupervisorOscePage />, { route: '/supervisor/osce' });
     const input = await screen.findByRole('spinbutton', { name: 'OSCE Clinical Student' });
     expect(screen.getByText(/one supervisor records it/)).toBeVisible();
-    expect(within(screen.getByLabelText('Group and course')).getAllByRole('option')).toHaveLength(1);
+    expect(within(screen.getByLabelText('Group')).getAllByRole('option')).toHaveLength(1);
     expect(screen.getByText('Other Student')).toBeInTheDocument();
     await userEvent.type(input, '26');
     expect(screen.getByRole('button', { name: 'Save OSCE for Clinical Student' })).toBeDisabled();

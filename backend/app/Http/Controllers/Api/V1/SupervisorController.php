@@ -225,7 +225,7 @@ class SupervisorController extends Controller
         $assignments->each(fn ($a) => $a->setAttribute('mini_osce_eligible', $miniEligible->contains($a->id)));
         $periods = app(ClinicalAssessmentPeriods::class)->groups($assignments);
         $assignments->each(function (StudentClinicalAssignment $assignment) use ($person): void {
-            [$start, $end] = $this->assignmentDateRange($assignment);
+            [$start, $end] = $this->assignmentDateRange($assignment, true);
             $assignment->setAttribute('session_start_date', $start?->toDateString());
             $assignment->setAttribute('session_end_date', $end?->toDateString());
             $assignment->setAttribute('scheduled_dates', $this->scheduledDates($person, $assignment));
@@ -1171,7 +1171,8 @@ class SupervisorController extends Controller
             throw ValidationException::withMessages(['evaluation_week' => ['الأسبوع المحدد ليس ضمن فترة تكليف المجموعة.']]);
         }
         $start = Carbon::parse($this->dateCalculator->calculateBlockStartDate($rotation->start_date, $week, $assignment->distributionVersion?->breaks ?? []))->startOfDay();
-        if ($start->isFuture()) {
+        $clinicalStart = Carbon::parse($this->dateCalculator->calculateClinicalBlockStartDate($rotation->start_date, $week, $assignment->distributionVersion?->breaks ?? []))->startOfDay();
+        if ($clinicalStart->isFuture()) {
             throw ValidationException::withMessages(['evaluation_week' => ['لا يمكن رصد تقييم لأسبوع لم يبدأ بعد.']]);
         }
         return [$start, $start->copy()->addDays(6)->endOfDay()];
@@ -1179,7 +1180,7 @@ class SupervisorController extends Controller
 
     private function scheduledDates(Person $person, StudentClinicalAssignment $assignment): array
     {
-        [$start, $end] = $this->assignmentDateRange($assignment);
+        [$start, $end] = $this->assignmentDateRange($assignment, true);
         if ($start && $end) {
             $planned = app(\App\Services\Distribution\ClinicalWorkplaceSchedule::class)->scheduledDates($assignment, $start->toDateString(), $end->toDateString());
             if ($planned !== null) return $planned;
@@ -1211,7 +1212,7 @@ class SupervisorController extends Controller
         if (! $rotation?->start_date || ! $block?->from_week || ! $block?->to_week) return [];
         $breaks = $assignment->distributionVersion?->breaks ?? [];
         return collect(range((int) $block->from_week, (int) $block->to_week))->map(function (int $week) use ($rotation, $breaks) {
-            $start = Carbon::parse($this->dateCalculator->calculateBlockStartDate($rotation->start_date, $week, $breaks));
+            $start = Carbon::parse($this->dateCalculator->calculateClinicalBlockStartDate($rotation->start_date, $week, $breaks));
             return ['number' => $week, 'start_date' => $start->toDateString(), 'end_date' => $start->copy()->addDays(6)->toDateString()];
         })->all();
     }
@@ -1341,7 +1342,7 @@ class SupervisorController extends Controller
 
     private function ensureSessionDateWithinAssignment(StudentClinicalAssignment $assignment, string $date): void
     {
-        [$start, $end] = $this->assignmentDateRange($assignment);
+        [$start, $end] = $this->assignmentDateRange($assignment, true);
         if (! $start || ! $end) {
             return;
         }
@@ -1358,8 +1359,8 @@ class SupervisorController extends Controller
         }
     }
 
-    /** Authoritative calendar bounds used by both the UI and write validation. */
-    private function assignmentDateRange(StudentClinicalAssignment $assignment): array
+    /** Academic assessment bounds by default; physical duty bounds for the calendar and attendance. */
+    private function assignmentDateRange(StudentClinicalAssignment $assignment, bool $clinicalCalendar = false): array
     {
         $assignment->loadMissing('rotationBlock.rotation');
         $block = $assignment->rotationBlock;
@@ -1369,8 +1370,12 @@ class SupervisorController extends Controller
         }
 
         $breaks = $assignment->distributionVersion?->breaks ?? [];
-        $start = Carbon::parse($this->dateCalculator->calculateBlockStartDate($rotation->start_date, (int) $block->from_week, $breaks))->startOfDay();
-        $end = Carbon::parse($this->dateCalculator->calculateBlockEndDate($rotation->start_date, (int) $block->to_week, $breaks))->endOfDay();
+        $start = Carbon::parse($clinicalCalendar
+            ? $this->dateCalculator->calculateClinicalBlockStartDate($rotation->start_date, (int) $block->from_week, $breaks)
+            : $this->dateCalculator->calculateBlockStartDate($rotation->start_date, (int) $block->from_week, $breaks))->startOfDay();
+        $end = Carbon::parse($clinicalCalendar
+            ? $this->dateCalculator->calculateClinicalBlockEndDate($rotation->start_date, (int) $block->to_week, $breaks)
+            : $this->dateCalculator->calculateBlockEndDate($rotation->start_date, (int) $block->to_week, $breaks))->endOfDay();
 
         return [$start, $end];
     }

@@ -329,10 +329,10 @@ class PublicStudentScheduleController extends Controller
                     $breaks = $activity->distributionVersion?->breaks ?? [];
                     $course = $rotation?->course;
                     $startDate = $rotation?->start_date && $block
-                        ? $this->dateCalculator->calculateBlockStartDate($rotation->start_date, $block->from_week, $breaks)
+                        ? $this->dateCalculator->calculateClinicalBlockStartDate($rotation->start_date, $block->from_week, $breaks)
                         : null;
                     $endDate = $rotation?->start_date && $block
-                        ? $this->dateCalculator->calculateBlockEndDate($rotation->start_date, $block->to_week, $breaks)
+                        ? $this->dateCalculator->calculateClinicalBlockEndDate($rotation->start_date, $block->to_week, $breaks)
                         : null;
 
                     return [

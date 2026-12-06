@@ -39,8 +39,8 @@ class ClinicalDistributionMatrixReport
                 foreach (range($part * 12 + 1, $part * 12 + 12) as $week) {
                     $block = $blocks->first(fn ($b) => $b->from_week <= $week && $b->to_week >= $week);
                     $activity = ($activities[$version->id] ?? collect())->firstWhere('rotation_block_id', $block?->id);
-                    $weeks[] = ['number' => $week, 'start' => $week <= $duration && $rotation->start_date ? $dates->calculateBlockStartDate($rotation->start_date, $week, $version->breaks) : null,
-                        'end' => $week <= $duration && $rotation->start_date ? $dates->calculateBlockEndDate($rotation->start_date, $week, $version->breaks) : null,
+                    $weeks[] = ['number' => $week, 'start' => $week <= $duration && $rotation->start_date ? $dates->calculateClinicalBlockStartDate($rotation->start_date, $week, $version->breaks) : null,
+                        'end' => $week <= $duration && $rotation->start_date ? $dates->calculateClinicalBlockEndDate($rotation->start_date, $week, $version->breaks) : null,
                         'activity' => $activity && $activity->activity_type !== 'clinical' ? ($activity->activity_label ?: __('distribution_report.'.$activity->activity_type)).($activity->activity_scope === 'main_groups' ? ' ('.implode(', ', $activity->main_group_codes ?: []).')' : '') : '',
                         'block_id' => $block?->id, 'all_activity' => $activity && $activity->activity_type !== 'clinical' && $activity->activity_scope === 'all'];
                 }
@@ -50,7 +50,7 @@ class ClinicalDistributionMatrixReport
                         ? $row->person->availabilities->where('training_site_id', $row->training_site_id)
                             ->filter(fn ($day) => ($day->status ?: 'work') === 'work'
                                 && (! $rotation->start_date || ! $day->available_until || $day->available_until->gte($rotation->start_date))
-                                && (! $rotation->start_date || ! $day->available_from || $day->available_from->toDateString() <= $dates->calculateBlockEndDate($rotation->start_date, $duration, $version->breaks)))
+                                && (! $rotation->start_date || ! $day->available_from || $day->available_from->toDateString() <= $dates->calculateClinicalBlockEndDate($rotation->start_date, $duration, $version->breaks)))
                             ->pluck('day')->filter()->unique()->all()
                         : SupervisorWorkScheduleService::DAYS;
                     $supervisors = $row->supervisorLinks->isNotEmpty() ? $row->supervisorLinks : collect($row->person ? [(object) ['person' => $row->person, 'weekdays' => $legacyDays]] : []);

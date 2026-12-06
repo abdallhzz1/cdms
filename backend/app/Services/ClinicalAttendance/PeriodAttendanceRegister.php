@@ -39,7 +39,7 @@ class PeriodAttendanceRegister
             $ids = $linked->merge($annual)->pluck('id')->unique()->values();
             $reference = $assignments->first(fn ($a) => $ids->contains($a->rotationBlock?->rotation_id));
             $weeks = (int) ($level?->weeks_count ?: $period->weeks_count ?: 12);
-            $last = $this->dates->calculateBlockEndDate($origin, $weeks, $reference?->distributionVersion?->breaks ?? []);
+            $last = $this->dates->calculateClinicalBlockEndDate($origin, $weeks, $reference?->distributionVersion?->breaks ?? []);
             $result->push(['key' => 'period:'.$period->id, 'id' => $period->id, 'name_ar' => $period->name_ar, 'name_en' => $period->name_en,
                 'academic_year_id' => $period->academic_year_id, 'sequence' => $period->sequence, 'start_date' => $origin->toDateString(),
                 'end_date' => $last, 'weeks_count' => $weeks, 'rotation_ids' => $ids->all(), 'reference_assignment_id' => $reference?->id]);
@@ -61,7 +61,7 @@ class PeriodAttendanceRegister
             }
             $result->push(['key' => $key, 'id' => null, 'name_ar' => 'توزيع سابق دون فترة محددة', 'name_en' => 'Legacy schedule without a configured period',
                 'academic_year_id' => $rotation->academic_year_id, 'sequence' => 99, 'start_date' => $rotation->start_date->toDateString(),
-                'end_date' => $this->dates->calculateBlockEndDate($rotation->start_date, $weeks, $reference?->distributionVersion?->breaks ?? []),
+                'end_date' => $this->dates->calculateClinicalBlockEndDate($rotation->start_date, $weeks, $reference?->distributionVersion?->breaks ?? []),
                 'weeks_count' => $weeks, 'rotation_ids' => [$rotation->id], 'reference_assignment_id' => $reference?->id]);
         }
 
@@ -73,19 +73,20 @@ class PeriodAttendanceRegister
         $reference = $assignments->firstWhere('id', $period['reference_assignment_id']);
         $breaks = $reference?->distributionVersion?->breaks ?? [];
         $slots = collect(range(1, $period['weeks_count']))->map(fn ($week) => [
-            'number' => $week, 'start_date' => $this->dates->calculateBlockStartDate($period['start_date'], $week, $breaks),
-            'end_date' => $this->dates->calculateBlockEndDate($period['start_date'], $week, $breaks),
+            'number' => $week, 'start_date' => $this->dates->calculateClinicalBlockStartDate($period['start_date'], $week, $breaks),
+            'end_date' => $this->dates->calculateClinicalBlockEndDate($period['start_date'], $week, $breaks),
         ]);
+        $rangeStart = $slots->first()['start_date'];
         $visibleIds = $assignments->pluck('student_id')->unique();
         $groupId = $legacy['student_group_id'];
         $lectures = ClinicalUniversityLecture::where('student_group_id', $groupId)->with('supervisor:id,full_name_ar,full_name_en')->get();
         $university = ClinicalUniversityAttendanceRecord::whereIn('student_id', $visibleIds)
-            ->whereHas('session', fn ($q) => $q->whereIn('clinical_university_lecture_id', $lectures->pluck('id'))->whereBetween('session_date', [$period['start_date'], $period['end_date']]))
+            ->whereHas('session', fn ($q) => $q->whereIn('clinical_university_lecture_id', $lectures->pluck('id'))->whereBetween('session_date', [$rangeStart, $period['end_date']]))
             ->with(['session', 'recorder:id,name'])->withCount('absenceNotes')->get()
             ->keyBy(fn ($r) => $r->student_id.'|'.$r->session->clinical_university_lecture_id.'|'.$r->session->session_date->toDateString());
         $memberships = StudentGroupAssignment::where('student_group_id', $groupId)->whereIn('student_id', $visibleIds)->orderByDesc('id')->get()->groupBy('student_id');
         $observations = ClinicalFieldAttendanceObservation::whereIn('student_id', $visibleIds)->whereIn('rotation_id', $period['rotation_ids'])
-            ->whereBetween('visit_date', [$period['start_date'], $period['end_date']])
+            ->whereBetween('visit_date', [$rangeStart, $period['end_date']])
             ->whereHas('form', fn ($q) => $q->whereNotNull('submitted_at')->whereColumn('clinical_field_forms.revision', 'clinical_field_attendance_observations.revision'))
             ->with(['recorder:id,name', 'trainingSite:id,name_ar,name_en'])->orderBy('id')->get()->groupBy('student_subgroup_id');
         $subgroups = collect($legacy['subgroups'])->filter(fn ($s) => ! $subgroupId || (int) $s['id'] === $subgroupId)->map(function ($subgroup) use ($period, $slots, $assignments, $lectures, $university, $memberships, $observations) {
@@ -99,7 +100,8 @@ class PeriodAttendanceRegister
                 $courses = $matchingWeeks->pluck('course')->filter()->unique('id')->values();
                 $rows = $students->map(function ($student) use ($slot, $matchingWeeks, $subgroup, $lectures, $university, $memberships, $observations, $assignments) {
                     $oldRows = $matchingWeeks->flatMap(fn ($w) => collect($w['students'])->where('student_id', $student['id']));
-                    $days = $oldRows->flatMap(fn ($r) => $r['days'])->filter(fn ($d) => ($d['record_type'] ?? '') !== 'university' && $d['date'] >= $slot['start_date'] && $d['date'] <= $slot['end_date'])
+                    $days = $oldRows->flatMap(fn ($r) => $r['days'])->filter(fn ($d) => ($d['record_type'] ?? '') !== 'university'
+                        && (($d['date'] >= $slot['start_date'] && $d['date'] <= $slot['end_date']) || (! empty($d['record_id']) && ! empty($d['outside_current_schedule']))))
                         ->map(function ($d) {
                             $d['occurrence_key'] = 'clinical:'.$d['date'].'|'.($d['rotation_block_id'] ?? 0).'|'.($d['training_site']['id'] ?? 0);
                             $d['field_observations'] = [];
@@ -188,7 +190,7 @@ class PeriodAttendanceRegister
         $breaks = $assignment->distributionVersion?->breaks ?? [];
 
         return ! $this->dates->isBreakDate($date, $breaks)
-            && $date >= $this->dates->calculateBlockStartDate($block->rotation->start_date, $block->from_week, $breaks)
-            && $date <= $this->dates->calculateBlockEndDate($block->rotation->start_date, $block->to_week, $breaks);
+            && $date >= $this->dates->calculateClinicalBlockStartDate($block->rotation->start_date, $block->from_week, $breaks)
+            && $date <= $this->dates->calculateClinicalBlockEndDate($block->rotation->start_date, $block->to_week, $breaks);
     }
 }

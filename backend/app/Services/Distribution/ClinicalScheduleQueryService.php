@@ -37,7 +37,9 @@ class ClinicalScheduleQueryService
             ->whereHas('distributionVersion', fn ($version) => $version
                 ->where('status', 'published')->where('is_current', true))
             ->whereHas('rotationBlock.rotation', fn ($rotation) => $rotation
-                ->whereDate('start_date', '<=', $date))
+                // A Sunday-configured period can have Saturday clinical duty.
+                // Exact block bounds are checked below by the shared calculator.
+                ->whereDate('start_date', '<=', $day->isSaturday() ? $day->copy()->addDay()->toDateString() : $date))
             ->whereNotNull('student_subgroup_id')
             ->with([
                 'student:id,university_number,full_name_ar,full_name_en,photo_url',
@@ -72,8 +74,8 @@ class ClinicalScheduleQueryService
 
             $breaks = $assignment->distributionVersion?->breaks ?? [];
             if ($this->dateCalculator->isBreakDate($day, $breaks)) return false;
-            $start = Carbon::parse($this->dateCalculator->calculateBlockStartDate($rotation->start_date, (int) $block->from_week, $breaks))->startOfDay();
-            $end = Carbon::parse($this->dateCalculator->calculateBlockEndDate($rotation->start_date, (int) $block->to_week, $breaks))->endOfDay();
+            $start = Carbon::parse($this->dateCalculator->calculateClinicalBlockStartDate($rotation->start_date, (int) $block->from_week, $breaks))->startOfDay();
+            $end = Carbon::parse($this->dateCalculator->calculateClinicalBlockEndDate($rotation->start_date, (int) $block->to_week, $breaks))->endOfDay();
             if ($day->lt($start) || $day->gt($end)) return false;
 
             $planned = $workplaces->scheduledDates($assignment, $day->toDateString(), $day->toDateString());

@@ -262,8 +262,8 @@ class AttendanceWarningController extends Controller
                     if ($this->dateCalculator->isBreakDate($date, $breaks)) {
                         return false;
                     }
-                    $start = $this->dateCalculator->calculateBlockStartDate($rotation->start_date, (int) $block->from_week, $breaks);
-                    $end = $this->dateCalculator->calculateBlockEndDate($rotation->start_date, (int) $block->to_week, $breaks);
+                    $start = $this->dateCalculator->calculateClinicalBlockStartDate($rotation->start_date, (int) $block->from_week, $breaks);
+                    $end = $this->dateCalculator->calculateClinicalBlockEndDate($rotation->start_date, (int) $block->to_week, $breaks);
 
                     return $date >= $start && $date <= $end;
                 })->map(fn (StudentClinicalAssignment $assignment) => $assignment->rotationBlock->rotation_id)->unique()->values();

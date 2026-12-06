@@ -177,8 +177,8 @@ class CourseDistributionController extends Controller
         $breaks = $version?->breaks ?? collect();
         $blocks = $rotation->blocks->sortBy('from_week')->values();
         $blocks->each(function (RotationBlock $block) use ($rotation, $breaks) {
-            $block->setAttribute('start_date', $this->dateCalculator->calculateBlockStartDate($rotation->start_date, (int) $block->from_week, $breaks));
-            $block->setAttribute('end_date', $this->dateCalculator->calculateBlockEndDate($rotation->start_date, (int) $block->to_week, $breaks));
+            $block->setAttribute('start_date', $this->dateCalculator->calculateClinicalBlockStartDate($rotation->start_date, (int) $block->from_week, $breaks));
+            $block->setAttribute('end_date', $this->dateCalculator->calculateClinicalBlockEndDate($rotation->start_date, (int) $block->to_week, $breaks));
         });
         if ($blocks->isNotEmpty()) {
             $rotation->setAttribute('effective_end_date', $blocks->last()->end_date);
@@ -1267,9 +1267,10 @@ class CourseDistributionController extends Controller
         if ($data['row_type'] === 'doctor') {
             $version = $row?->version ?? $request->route('version');
             $version?->loadMissing('rotation', 'breaks');
-            $rangeStart = $version?->rotation?->start_date;
-            $rangeEnd = $rangeStart
-                ? Carbon::parse($this->dateCalculator->calculateBlockEndDate($rangeStart, max(1, (int) $version->rotation->duration_weeks), $version->breaks))
+            $origin = $version?->rotation?->start_date;
+            $rangeStart = $origin ? Carbon::parse($this->dateCalculator->calculateClinicalBlockStartDate($origin, 1, $version->breaks)) : null;
+            $rangeEnd = $origin
+                ? Carbon::parse($this->dateCalculator->calculateClinicalBlockEndDate($origin, max(1, (int) $version->rotation->duration_weeks), $version->breaks))
                 : null;
 
             $requested = collect($data['supervisors'] ?? []);
@@ -1511,13 +1512,13 @@ class CourseDistributionController extends Controller
     private function blockStartDate(DistributionVersion $version, RotationBlock $block): Carbon
     {
         $version->loadMissing('breaks');
-        return Carbon::parse($this->dateCalculator->calculateBlockStartDate($version->rotation->start_date, (int) $block->from_week, $version->breaks));
+        return Carbon::parse($this->dateCalculator->calculateClinicalBlockStartDate($version->rotation->start_date, (int) $block->from_week, $version->breaks));
     }
 
     private function blockEndDate(DistributionVersion $version, RotationBlock $block): Carbon
     {
         $version->loadMissing('breaks');
-        return Carbon::parse($this->dateCalculator->calculateBlockEndDate($version->rotation->start_date, (int) $block->to_week, $version->breaks));
+        return Carbon::parse($this->dateCalculator->calculateClinicalBlockEndDate($version->rotation->start_date, (int) $block->to_week, $version->breaks));
     }
 
     private function validateBreak(Request $request, DistributionVersion $version, ?DistributionVersionBreak $current = null): array
@@ -1544,7 +1545,7 @@ class CourseDistributionController extends Controller
             ->map(fn ($break) => ['start_date' => $break->start_date->toDateString(), 'end_date' => $break->end_date->toDateString()])
             ->push(['start_date' => $data['start_date'], 'end_date' => $data['end_date']]);
         $existingBreaks = $candidateBreaks->slice(0, -1);
-        $currentScheduleEnd = Carbon::parse($this->dateCalculator->calculateBlockEndDate(
+        $currentScheduleEnd = Carbon::parse($this->dateCalculator->calculateClinicalBlockEndDate(
             $rotation->start_date,
             (int) $rotation->duration_weeks,
             $existingBreaks,
@@ -1553,7 +1554,7 @@ class CourseDistributionController extends Controller
             throw ValidationException::withMessages(['start_date' => ['يجب أن تقع العطلة داخل مدة الجدول السريري الحالية.']]);
         }
 
-        $effectiveEnd = Carbon::parse($this->dateCalculator->calculateBlockEndDate(
+        $effectiveEnd = Carbon::parse($this->dateCalculator->calculateClinicalBlockEndDate(
             $rotation->start_date,
             (int) $rotation->duration_weeks,
             $candidateBreaks,

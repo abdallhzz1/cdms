@@ -143,8 +143,8 @@ class QrAttendanceService
         $day = Carbon::parse($date)->startOfDay();
         $breaks = $assignment->distributionVersion?->breaks ?? [];
         abort_if($this->dateCalculator->isBreakDate($day, $breaks), 422, 'اليوم المحدد يقع ضمن عطلة الجدول السريري.');
-        $start = Carbon::parse($this->dateCalculator->calculateBlockStartDate($rotation->start_date, (int) $block->from_week, $breaks))->startOfDay();
-        $end = Carbon::parse($this->dateCalculator->calculateBlockEndDate($rotation->start_date, (int) $block->to_week, $breaks))->endOfDay();
+        $start = Carbon::parse($this->dateCalculator->calculateClinicalBlockStartDate($rotation->start_date, (int) $block->from_week, $breaks))->startOfDay();
+        $end = Carbon::parse($this->dateCalculator->calculateClinicalBlockEndDate($rotation->start_date, (int) $block->to_week, $breaks))->endOfDay();
         abort_unless($day->gte($start) && $day->lte($end), 422, 'اليوم المحدد خارج فترة تكليف المجموعة.');
         $planned = app(\App\Services\Distribution\ClinicalWorkplaceSchedule::class)->scheduledDates($assignment, $date, $date);
         if ($planned !== null) { abort_unless(count($planned), 422, 'اليوم المحدد ليس يوم تدريب معتمدًا للمجموعة.'); return; }

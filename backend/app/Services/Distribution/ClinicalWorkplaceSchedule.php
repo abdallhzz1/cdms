@@ -17,8 +17,9 @@ class ClinicalWorkplaceSchedule
     public function snapshot(Person $person, DistributionVersion $version): array
     {
         $version->loadMissing('rotation', 'breaks');
-        $start = $version->rotation->start_date->toDateString();
-        $end = $this->dates->calculateBlockEndDate($start, max(1, (int) $version->rotation->duration_weeks), $version->breaks);
+        $origin = $version->rotation->start_date;
+        $start = $this->dates->calculateClinicalBlockStartDate($origin, 1, $version->breaks);
+        $end = $this->dates->calculateClinicalBlockEndDate($origin, max(1, (int) $version->rotation->duration_weeks), $version->breaks);
         $activeSites = TrainingSite::active()->get()->keyBy('id');
         $locations = collect($this->schedules->schedules($person))->filter(fn ($item) => $activeSites->has($item['training_site_id'])
             && (! $item['valid_from'] || $item['valid_from'] <= $end) && (! $item['valid_until'] || $item['valid_until'] >= $start))
@@ -45,8 +46,8 @@ class ClinicalWorkplaceSchedule
     {
         if (! $row->workplace_schedule) return [];
         $version->loadMissing('rotation', 'breaks');
-        $start = $this->dates->calculateBlockStartDate($version->rotation->start_date, (int) $block->from_week, $version->breaks);
-        $end = $this->dates->calculateBlockEndDate($version->rotation->start_date, (int) $block->to_week, $version->breaks);
+        $start = $this->dates->calculateClinicalBlockStartDate($version->rotation->start_date, (int) $block->from_week, $version->breaks);
+        $end = $this->dates->calculateClinicalBlockEndDate($version->rotation->start_date, (int) $block->to_week, $version->breaks);
         return collect($row->workplace_schedule['locations'])->map(function ($location) use ($start, $end, $version) {
             $dates = $this->datesForLocations([$location], $start, $end, $version->breaks);
             $actualDays = array_unique(array_map(fn ($date)=>strtolower(Carbon::parse($date)->format('l')),$dates));
@@ -115,8 +116,8 @@ class ClinicalWorkplaceSchedule
         $version->loadMissing('rotation', 'breaks');
         if ($row->workplace_schedule) return collect($this->locations($row, $block, $version))->where('training_site_id', $siteId)
             ->flatMap(fn ($location) => $location['scheduled_dates'])->unique()->values()->all();
-        $start = $this->dates->calculateBlockStartDate($version->rotation->start_date, (int) $block->from_week, $version->breaks);
-        $end = $this->dates->calculateBlockEndDate($version->rotation->start_date, (int) $block->to_week, $version->breaks);
+        $start = $this->dates->calculateClinicalBlockStartDate($version->rotation->start_date, (int) $block->from_week, $version->breaks);
+        $end = $this->dates->calculateClinicalBlockEndDate($version->rotation->start_date, (int) $block->to_week, $version->breaks);
         $schedules = collect($this->schedules->schedules($person));
         if ($schedules->isEmpty()) return $this->datesForLocations([['valid_from'=>$start,'valid_until'=>$end,'days'=>$weekdays ?: SupervisorWorkScheduleService::DAYS]],$start,$end,$version->breaks);
         $locations = $schedules->where('training_site_id',$siteId)->map(fn ($item)=>[

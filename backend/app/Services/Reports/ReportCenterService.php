@@ -469,10 +469,11 @@ class ReportCenterService
         $months = $this->reportMonths($filters);
         $rangeStart = collect($months)->first()[0]->toDateString();
         $rangeEnd = collect($months)->last()[1]->toDateString();
+        $queryEnd = CarbonImmutable::parse($rangeEnd);
         $query = StudentClinicalAssignment::query()
             ->whereHas('distributionVersion', fn ($version) => $version->where('status', 'published')->where('is_current', true))
             ->whereHas('rotationBlock.rotation', fn ($rotation) => $rotation
-                ->whereDate('start_date', '<=', $rangeEnd))
+                ->whereDate('start_date', '<=', $queryEnd->isSaturday() ? $queryEnd->addDay()->toDateString() : $rangeEnd))
             ->with([
                 'rotationBlock.rotation:id,start_date,academic_level,academic_year_id,course_id,clinical_period_id',
                 'distributionVersion.breaks',
@@ -496,8 +497,8 @@ class ReportCenterService
         $breaks = $assignment->distributionVersion?->breaks ?? [];
 
         return [
-            CarbonImmutable::parse($this->dateCalculator->calculateBlockStartDate($rotation->start_date, (int) $assignment->rotationBlock->from_week, $breaks))->startOfDay(),
-            CarbonImmutable::parse($this->dateCalculator->calculateBlockEndDate($rotation->start_date, (int) $assignment->rotationBlock->to_week, $breaks))->endOfDay(),
+            CarbonImmutable::parse($this->dateCalculator->calculateClinicalBlockStartDate($rotation->start_date, (int) $assignment->rotationBlock->from_week, $breaks))->startOfDay(),
+            CarbonImmutable::parse($this->dateCalculator->calculateClinicalBlockEndDate($rotation->start_date, (int) $assignment->rotationBlock->to_week, $breaks))->endOfDay(),
         ];
     }
 

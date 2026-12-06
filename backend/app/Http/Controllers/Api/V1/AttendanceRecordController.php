@@ -227,7 +227,12 @@ class AttendanceRecordController extends Controller
         $period = $service->periods($assignments)->firstWhere('key', $request->input('period_key'));
         abort_unless($period, 422, __('attendance_register.period_unavailable'));
 
-        return ApiResponse::success($service->build($assignments, json_decode(json_encode($this->reviewData($request, $period['rotation_ids'], false, [$period['start_date'], $period['end_date']])), true), $period, $request->integer('student_subgroup_id') ?: null));
+        $reference = $assignments->firstWhere('id', $period['reference_assignment_id']);
+        $rangeStart = $this->dateCalculator->calculateClinicalBlockStartDate($period['start_date'], 1, $reference?->distributionVersion?->breaks ?? []);
+        // Keep actual records made before the Saturday boundary correction,
+        // including a former final Saturday. They are history, not new duty.
+        $rangeEnd = max($period['end_date'], $this->dateCalculator->calculateBlockEndDate($period['start_date'], $period['weeks_count'], $reference?->distributionVersion?->breaks ?? []));
+        return ApiResponse::success($service->build($assignments, json_decode(json_encode($this->reviewData($request, $period['rotation_ids'], false, [$rangeStart, $rangeEnd])), true), $period, $request->integer('student_subgroup_id') ?: null));
     }
 
     private function periodAssignments(int $groupId)
@@ -238,6 +243,7 @@ class AttendanceRecordController extends Controller
 
     private function reviewData(Request $request, ?array $rotationIds = null, bool $includeUniversity = true, ?array $dateRange = null): array
     {
+        $recordDateRange = $dateRange ? [Carbon::parse($dateRange[0])->startOfDay(), Carbon::parse($dateRange[1])->endOfDay()] : null;
         $data = $request->validate(['student_group_id' => ['required', 'integer', 'exists:student_groups,id']]);
         $groupId = (int) $data['student_group_id'];
         $assignments = $this->scopedCurrentAssignments()
@@ -266,7 +272,7 @@ class AttendanceRecordController extends Controller
 
         $records = AttendanceRecord::query()
             ->whereIn('student_id', $assignments->pluck('student_id')->unique())
-            ->whereHas('session', fn ($query) => $query->whereIn('rotation_block_id', $assignments->pluck('rotation_block_id')->unique())->when($dateRange, fn ($q) => $q->whereBetween('session_date', $dateRange)))
+            ->whereHas('session', fn ($query) => $query->whereIn('rotation_block_id', $assignments->pluck('rotation_block_id')->unique())->when($recordDateRange, fn ($q) => $q->whereBetween('session_date', $recordDateRange)))
             ->withCount('absenceNotes')
             ->with(['session:id,rotation_block_id,training_site_id,session_date', 'recorder:id,name'])->get()
             ->groupBy(fn (AttendanceRecord $row) => implode('|', [
@@ -275,7 +281,7 @@ class AttendanceRecordController extends Controller
             ]));
         $qrSessions = ClinicalQrAttendanceSession::query()
             ->whereIn('student_clinical_assignment_id', $assignments->pluck('id'))
-            ->when($dateRange, fn ($q) => $q->whereBetween('session_date', $dateRange))
+            ->when($recordDateRange, fn ($q) => $q->whereBetween('session_date', $recordDateRange))
             ->orderBy('id')->get()
             ->keyBy(fn (ClinicalQrAttendanceSession $session) => implode('|', [
                 $session->rotation_block_id, $session->training_site_id ?: 0,
@@ -321,27 +327,29 @@ class AttendanceRecordController extends Controller
                     $weekNumbers = $rotationAssignments->pluck('rotationBlock')->filter()
                         ->flatMap(fn ($block) => $block->from_week && $block->to_week
                             ? range((int) $block->from_week, (int) $block->to_week) : [])
-                        ->unique()->sort()->filter(fn ($number) => ! $dateRange || ($this->dateCalculator->calculateBlockStartDate($rotation->start_date, $number, $breaks) <= $dateRange[1] && $this->dateCalculator->calculateBlockEndDate($rotation->start_date, $number, $breaks) >= $dateRange[0]))->values();
+                        ->unique()->sort()->filter(fn ($number) => ! $dateRange || ($this->dateCalculator->calculateClinicalBlockStartDate($rotation->start_date, $number, $breaks) <= $dateRange[1] && $this->dateCalculator->calculateClinicalBlockEndDate($rotation->start_date, $number, $breaks) >= $dateRange[0]))->values();
                     $weeks = $weekNumbers->map(function ($number) use ($rotation, $breaks, $rotationAssignments, $students, $records, $recordsByPlacement, $scheduleFor, $qrSessions, $universityLectures, $universityRecords, $universityMemberships, $assignments) {
-                        $start = Carbon::parse($this->dateCalculator->calculateBlockStartDate($rotation->start_date, $number, $breaks))->startOfDay();
+                        $start = Carbon::parse($this->dateCalculator->calculateClinicalBlockStartDate($rotation->start_date, $number, $breaks))->startOfDay();
                         $end = $start->copy()->addDays(6)->endOfDay();
+                        $recordStart = min($start->toDateString(), $this->dateCalculator->calculateBlockStartDate($rotation->start_date, $number, $breaks));
+                        $recordEnd = max($end->toDateString(), $this->dateCalculator->calculateBlockEndDate($rotation->start_date, $number, $breaks));
 
                         return [
                             'number' => $number,
                             'start_date' => $start->toDateString(),
                             'end_date' => $end->toDateString(),
-                            'students' => $students->map(function (Student $student) use ($rotation, $rotationAssignments, $number, $start, $end, $records, $recordsByPlacement, $scheduleFor, $qrSessions, $universityLectures, $universityRecords, $universityMemberships, $assignments) {
+                            'students' => $students->map(function (Student $student) use ($rotation, $rotationAssignments, $number, $start, $end, $recordStart, $recordEnd, $records, $recordsByPlacement, $scheduleFor, $qrSessions, $universityLectures, $universityRecords, $universityMemberships, $assignments) {
                                 $studentAssignments = $rotationAssignments->where('student_id', $student->id)
                                     ->filter(fn (StudentClinicalAssignment $assignment) => $assignment->rotationBlock
                                         && (int) $assignment->rotationBlock->from_week <= $number
                                         && (int) $assignment->rotationBlock->to_week >= $number);
-                                $hospitalDays = $studentAssignments->flatMap(function (StudentClinicalAssignment $assignment) use ($start, $end, $records, $recordsByPlacement, $scheduleFor, $qrSessions) {
+                                $hospitalDays = $studentAssignments->flatMap(function (StudentClinicalAssignment $assignment) use ($start, $end, $recordStart, $recordEnd, $records, $recordsByPlacement, $scheduleFor, $qrSessions) {
                                     $scheduled = $scheduleFor($assignment, $start, $end);
                                     $matchingRecords = $recordsByPlacement->get(implode('|', [$assignment->student_id, $assignment->rotation_block_id, $assignment->training_site_id ?: 0]), collect())
-                                        ->filter(fn (AttendanceRecord $record) => $record->session?->session_date?->betweenIncluded($start, $end));
+                                        ->filter(fn (AttendanceRecord $record) => $record->session?->session_date?->toDateString() >= $recordStart && $record->session?->session_date?->toDateString() <= $recordEnd);
                                     $dates = collect($scheduled)->merge($matchingRecords->map(fn ($record) => $record->session->session_date->toDateString()))->unique();
 
-                                    return $dates->map(function (string $date) use ($assignment, $scheduled, $records, $qrSessions) {
+                                    return $dates->map(function (string $date) use ($assignment, $scheduled, $start, $end, $records, $qrSessions) {
                                         $key = implode('|', [$assignment->student_id, $assignment->rotation_block_id, $assignment->training_site_id ?: 0, $date]);
                                         $record = $records->get($key)?->sortByDesc('id')->first();
                                         $qrKey = implode('|', [$assignment->rotation_block_id, $assignment->training_site_id ?: 0, $assignment->supervisor_id ?: 0, $date]);
@@ -351,6 +359,7 @@ class AttendanceRecordController extends Controller
                                             'date' => $date, 'rotation_block_id' => $assignment->rotation_block_id,
                                             'record_id' => $record?->id, 'record_type' => 'clinical', 'absence_notes_count' => (int) ($record?->absence_notes_count ?? 0),
                                             'scheduled' => in_array($date, $scheduled, true),
+                                            'outside_current_schedule' => $date < $start->toDateString() || $date > $end->toDateString(),
                                             'status' => $record?->status, 'check_in_at' => $record?->check_in_at,
                                             'check_out_at' => $record?->check_out_at, 'recording_source' => $record?->recording_source,
                                             'is_incomplete' => (bool) $record?->is_incomplete, 'note' => $record?->excuse_note,
@@ -475,13 +484,13 @@ class AttendanceRecordController extends Controller
                 ? range((int) $block->from_week, (int) $block->to_week)
                 : [])
             ->unique()->sort()->values();
-        $currentWeek = $rotation?->start_date ? $availableWeeks->filter(fn ($week) => Carbon::parse($this->dateCalculator->calculateBlockStartDate($rotation->start_date, (int) $week, $breaks))->lte(today())
+        $currentWeek = $rotation?->start_date ? $availableWeeks->filter(fn ($week) => Carbon::parse($this->dateCalculator->calculateClinicalBlockStartDate($rotation->start_date, (int) $week, $breaks))->lte(today())
         )->last() : null;
         $defaultWeek = $currentWeek === null ? $availableWeeks->first() : $availableWeeks->sortBy(fn ($week) => abs($week - $currentWeek))->first();
         $selectedWeek = $request->filled('week') ? $request->integer('week') : $defaultWeek;
         abort_unless($selectedWeek && $availableWeeks->contains($selectedWeek), 422, 'The selected week is outside this group schedule.');
 
-        $weekStart = Carbon::parse($this->dateCalculator->calculateBlockStartDate($rotation->start_date, $selectedWeek, $breaks))->startOfDay();
+        $weekStart = Carbon::parse($this->dateCalculator->calculateClinicalBlockStartDate($rotation->start_date, $selectedWeek, $breaks))->startOfDay();
         $weekEnd = $weekStart->copy()->addDays(6)->endOfDay();
         $weekAssignments = $assignments->filter(fn (StudentClinicalAssignment $assignment) => $assignment->rotationBlock
             && (int) $assignment->rotationBlock->from_week <= $selectedWeek
@@ -620,8 +629,8 @@ class AttendanceRecordController extends Controller
             ],
             'weeks' => $availableWeeks->map(fn ($week) => [
                 'number' => $week,
-                'start_date' => $this->dateCalculator->calculateBlockStartDate($rotation->start_date, (int) $week, $breaks),
-                'end_date' => $this->dateCalculator->calculateBlockEndDate($rotation->start_date, (int) $week, $breaks),
+                'start_date' => $this->dateCalculator->calculateClinicalBlockStartDate($rotation->start_date, (int) $week, $breaks),
+                'end_date' => $this->dateCalculator->calculateClinicalBlockEndDate($rotation->start_date, (int) $week, $breaks),
             ]),
             'selected_week' => ['number' => $selectedWeek, 'start_date' => $weekStart->toDateString(), 'end_date' => $weekEnd->toDateString()],
             'schedule' => $schedule,
@@ -695,8 +704,8 @@ class AttendanceRecordController extends Controller
                 $first->loadMissing('distributionVersion.breaks');
                 $breaks = $first->distributionVersion?->breaks ?? [];
 
-                $start = Carbon::parse($this->dateCalculator->calculateBlockStartDate($rotation->start_date, (int) $block->from_week, $breaks))->startOfDay();
-                $end = Carbon::parse($this->dateCalculator->calculateBlockEndDate($rotation->start_date, (int) $block->to_week, $breaks))->min(today())->endOfDay();
+                $start = Carbon::parse($this->dateCalculator->calculateClinicalBlockStartDate($rotation->start_date, (int) $block->from_week, $breaks))->startOfDay();
+                $end = Carbon::parse($this->dateCalculator->calculateClinicalBlockEndDate($rotation->start_date, (int) $block->to_week, $breaks))->min(today())->endOfDay();
                 if ($targetDate) {
                     if ($targetDate->lt($start) || $targetDate->gt($end)) {
                         return [];
@@ -843,8 +852,8 @@ class AttendanceRecordController extends Controller
                 if ($this->dateCalculator->isBreakDate($date, $breaks)) {
                     return false;
                 }
-                $start = $this->dateCalculator->calculateBlockStartDate($startDate, (int) $block->from_week, $breaks);
-                $end = $this->dateCalculator->calculateBlockEndDate($startDate, (int) $block->to_week, $breaks);
+                $start = $this->dateCalculator->calculateClinicalBlockStartDate($startDate, (int) $block->from_week, $breaks);
+                $end = $this->dateCalculator->calculateClinicalBlockEndDate($startDate, (int) $block->to_week, $breaks);
 
                 return $date >= $start && $date <= $end;
             })
@@ -884,8 +893,8 @@ class AttendanceRecordController extends Controller
         }
 
         $breaks = $assignment->distributionVersion?->breaks ?? [];
-        $assignmentStart = Carbon::parse($this->dateCalculator->calculateBlockStartDate($rotation->start_date, (int) $block->from_week, $breaks))->startOfDay();
-        $assignmentEnd = Carbon::parse($this->dateCalculator->calculateBlockEndDate($rotation->start_date, (int) $block->to_week, $breaks))->endOfDay();
+        $assignmentStart = Carbon::parse($this->dateCalculator->calculateClinicalBlockStartDate($rotation->start_date, (int) $block->from_week, $breaks))->startOfDay();
+        $assignmentEnd = Carbon::parse($this->dateCalculator->calculateClinicalBlockEndDate($rotation->start_date, (int) $block->to_week, $breaks))->endOfDay();
         $start = $rangeStart->copy()->max($assignmentStart)->startOfDay();
         $end = $rangeEnd->copy()->min($assignmentEnd)->endOfDay();
         $availability = $assignment->supervisor->availabilities->filter(fn ($row) => (int) $row->training_site_id === (int) $assignment->training_site_id

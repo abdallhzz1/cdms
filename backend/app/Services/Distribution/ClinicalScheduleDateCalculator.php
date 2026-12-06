@@ -10,8 +10,8 @@ class ClinicalScheduleDateCalculator
 {
     /**
      * Calculates the start date of a block based on rotation start date and from_week.
-     * Break-aware week start. Existing schedules without breaks retain the
-     * original rotation.start_date + (week - 1) * 7 days behaviour.
+     * Break-aware academic week start. Preserve these dates: they are also
+     * persisted assessment ranges and feedback participation identifiers.
      * 
      * @param CarbonInterface|string $rotationStartDate
      * @param int $fromWeek
@@ -64,6 +64,18 @@ class ClinicalScheduleDateCalculator
         }
 
         return false;
+    }
+
+    /** Physical training weeks: Sunday-configured periods include the preceding Saturday. */
+    public function calculateClinicalBlockStartDate(CarbonInterface|string $rotationStartDate, int $fromWeek, iterable $breaks = []): string
+    {
+        $date = Carbon::parse($this->calculateBlockStartDate($rotationStartDate, $fromWeek, $breaks));
+        return ($date->isSunday() ? $date->subDay() : $date)->toDateString();
+    }
+
+    public function calculateClinicalBlockEndDate(CarbonInterface|string $rotationStartDate, int $toWeek, iterable $breaks = []): string
+    {
+        return Carbon::parse($this->calculateClinicalBlockStartDate($rotationStartDate, $toWeek, $breaks))->addDays(6)->toDateString();
     }
 
     private function weekStart(CarbonInterface $baseDate, int $week, iterable $breaks): Carbon
