@@ -161,6 +161,7 @@ const PERMISSION_LABELS: Record<string, string> = {
   'student_events.delete': 'حذف أي فعالية وكشف حضورها نهائيًا',
   'university_lectures.delete_with_attendance': 'حذف محاضرة الجامعة وكشوف حضورها نهائيًا (للمساعد الإداري فقط)',
   'assessment.view': 'عرض بوابة التقييم السريري',
+  'assessment.correct_supervisor': 'تصحيح تقييمات المشرفين السريريين مع توثيق السبب',
   'assessment.review': 'مراجعة التقييمات وإدخالها نيابةً عن المشرف السريري',
   'assessment.create': 'إدخال تقييم سريري',
   'assessment.submit': 'تسليم التقييم السريري',

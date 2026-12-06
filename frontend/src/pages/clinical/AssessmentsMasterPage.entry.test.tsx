@@ -10,16 +10,16 @@ const person={id:3,full_name_ar:'مشرف تجريبي',full_name_en:'Test super
 const course={id:4,code:'MED',name_ar:'باطني',name_en:'Medicine'};
 const period={id:1,name_ar:'الفترة الأولى',name_en:'First period'};
 const assignment={id:20,supervisor:person,training_site:null,max_score:10,template_id:1};
-const assessment={id:7,status:'submitted',score:8 as number|null,max_score:10,notes:null,evaluator:person,can_edit:true,revision:'a'.repeat(64)};
-const mini={student,rotation_id:10,assignment_id:20,mini_score_id:8 as number|undefined,can_edit:true,revision:'b'.repeat(64),checkpoint_week:6,supervisor:person,score:4 as number|null,max_score:5};
+const assessment={id:7,status:'submitted',score:8 as number|null,max_score:10,notes:null,evaluator:person,can_edit:true,can_clear:true,requires_correction_reason:false,revision:'a'.repeat(64)};
+const mini={student,rotation_id:10,assignment_id:20,mini_score_id:8 as number|undefined,can_edit:true,can_clear:true,requires_correction_reason:false,revision:'b'.repeat(64),checkpoint_week:6,supervisor:person,score:4 as number|null,max_score:5};
 const week=(number: number) => ({number,start_date:'2026-09-01',end_date:'2026-09-07',student_count:1,ready_count:1,students:[{student,supervisors:[person],assessment_assignments:[assignment],assessments:[assessment],ready:true}]});
 const detail=()=>({subgroup_id:1,rotations:[{id:10,course,clinical_period:period,weeks:[week(12)]}],final_osce:[],mini_osce:[] as {course:typeof course;academic_year:null;mode:string;max_score:number;students:typeof mini[]}[]});
-function mock(response: ReturnType<typeof detail>) {
+function mock(response: ReturnType<typeof detail>, role = 'RTA') {
   const saves: {url:string;body:Record<string,unknown>}[]=[];
   vi.spyOn(window,'fetch').mockImplementation(async (input,init) => {
     const url=String(input);
     if(url.includes('/sanctum/csrf-cookie'))return new Response(null,{status:204});
-    if(url.includes('/auth/me'))return envelope({id:1,roles:['RTA'],permissions:[{code:'assessment.review',scope:'global'}]});
+    if(url.includes('/auth/me'))return envelope({id:1,roles:[role],permissions:[{code:'assessment.review',scope:'global'}, ...(role==='ADMIN_ASSISTANT'?[{code:'assessment.correct_supervisor',scope:'global'}]:[])]});
     if(init?.method==='POST'){saves.push({url,body:JSON.parse(String(init.body))});return envelope({});}
     if(url.includes('/review-groups'))return envelope({groups:[{key:'Q',group_name:'Q',academic_level:'fourth',academic_year:{id:1,code:'2026/2027'},clinical_periods:[{key:'period:1',period,startDate:'2026-09-01'}],student_count:1,subgroups:[{id:1,name:'Q1',student_count:1,week_count:12,students:[student]}]}]});
     if(url.includes('/review-subgroup'))return envelope(response);
@@ -31,6 +31,35 @@ function mock(response: ReturnType<typeof detail>) {
 afterEach(()=>{vi.restoreAllMocks();localStorage.removeItem('cdms.locale');});
 
 describe('review score entry and ownership',()=>{
+  it('allows a permitted supervisor correction only with a reason, without offering to clear the score',async()=>{
+    const response=detail();response.rotations[0].weeks[0].students[0].assessments[0]={...assessment,can_clear:false,requires_correction_reason:true};
+    const saves=mock(response,'ADMIN_ASSISTANT');const table=await screen.findByRole('table',{name:'Q1'});
+    await userEvent.click(within(table).getByRole('button',{name:'Test student · Week 12 · Q1 · Medicine'}));
+    expect(screen.getByRole('spinbutton')).toHaveValue(8);
+    expect(screen.queryByRole('button',{name:'Clear score'})).not.toBeInTheDocument();
+    expect(screen.getByRole('button',{name:'Save correction'})).toBeDisabled();
+    await userEvent.clear(screen.getByRole('spinbutton'));await userEvent.type(screen.getByRole('spinbutton'),'0');
+    await userEvent.type(screen.getByRole('textbox',{name:/Reason for correcting/}),'Correct supervisor entry mistake');
+    await userEvent.click(screen.getByRole('button',{name:'Save correction'}));
+    await waitFor(()=>expect(saves).toHaveLength(1));
+    expect(saves[0].body).toEqual({assignment_id:20,student_id:1,evaluation_week:12,score:0,assessment_id:7,revision:'a'.repeat(64),correction_reason:'Correct supervisor entry mistake'});
+  });
+
+  it.each(['weekly_average','direct'])('corrects a supervisor %s Mini OSCE with a required reason',async mode=>{
+    const response=detail();response.mini_osce=[{course,academic_year:null,mode,max_score:5,students:[{...mini,can_clear:false,requires_correction_reason:true}]}];
+    const saves=mock(response,'ADMIN_ASSISTANT');const table=await screen.findByRole('table',{name:'Q1'});
+    if(mode==='direct'){
+      await userEvent.click(screen.getByRole('button',{name:'Mini OSCE'}));
+      await userEvent.click(screen.getByRole('button',{name:'Test student · Week 6 Mini OSCE — Medicine'}));
+    }else await userEvent.click(within(table).getByRole('button',{name:'Test student · Mini OSCE — Week 13 · Q1 · Medicine'}));
+    expect(screen.getByRole('button',{name:'Save correction'})).toBeDisabled();
+    expect(screen.queryByRole('button',{name:'Clear score'})).not.toBeInTheDocument();
+    await userEvent.type(screen.getByRole('textbox',{name:/Reason for correcting/}),'Correct Mini OSCE entry mistake');
+    await userEvent.click(screen.getByRole('button',{name:'Save correction'}));
+    await waitFor(()=>expect(saves).toHaveLength(1));
+    expect(saves[0].body).toEqual({assignment_id:20,student_id:1,score:4,mini_score_id:8,revision:'b'.repeat(64),correction_reason:'Correct Mini OSCE entry mistake'});
+  });
+
   it('prefills and corrects an own weekly score including zero with the server revision',async()=>{
     const saves=mock(detail());
     const table=await screen.findByRole('table',{name:'Q1'});

@@ -557,6 +557,7 @@ class SupervisorController extends Controller
             'student_id' => ['required', 'integer', 'exists:students,id'],
             'evaluation_week' => ['nullable', 'integer', 'min:1'],
             'clear' => ['sometimes', 'boolean'],
+            'correction_reason' => ['nullable', 'string', 'min:10', 'max:1000'],
             'score' => ['required_unless:clear,true', 'prohibited_if:clear,true', 'nullable', 'numeric', 'min:0'],
             'notes' => ['nullable', 'string', 'max:3000'],
             'assessment_id' => ['required_if:clear,true', 'nullable', 'integer', 'min:1'],
@@ -591,7 +592,9 @@ class SupervisorController extends Controller
             if (! empty($data['assessment_id'])) {
                 $slot = $this->assessmentContinuity->forSlot($assignment, (int) $assignment->student_id, (int) $person->id, $kind, $week, $weekStart, $weekEnd);
                 $existing = (clone $slot)->whereKey($data['assessment_id'])->lockForUpdate()->firstOrFail();
-                app(\App\Services\ClinicalReviewEntry::class)->assertEditable($existing, auth()->id(), $data['revision'] ?? null);
+                $entryPolicy = app(\App\Services\ClinicalReviewEntry::class);
+                $entryPolicy->assertEditable($existing, auth()->id(), $data['revision'] ?? null, ! ($data['clear'] ?? false) && $entryPolicy->mayCorrectSupervisor(auth()->user()));
+                $entryPolicy->assertCorrectionReason($existing, auth()->id(), $data['correction_reason'] ?? null);
                 if ($data['clear'] ?? false) {
                     abort_if($existing->score === null, 409);
                     $before = $existing->toArray();
@@ -621,7 +624,7 @@ class SupervisorController extends Controller
                     $existing->update(['submitted_at' => now()]);
                 }
                 AuditLog::create(['user_id' => auth()->id(), 'action' => 'assessment.review.corrected', 'entity_type' => ClinicalAssessment::class,
-                    'entity_id' => $existing->id, 'changes' => ['before' => $before, 'after' => $existing->fresh()->only(array_keys($before))]]);
+                    'entity_id' => $existing->id, 'changes' => ['before' => $before, 'after' => $existing->fresh()->only(array_keys($before)), 'correction_reason' => $data['correction_reason'] ?? null]]);
                 return $existing->fresh();
             }
             $pending = $this->assessmentContinuity->forSlot($assignment, (int) $assignment->student_id, (int) $person->id, $kind, $week, $weekStart, $weekEnd)
@@ -651,6 +654,7 @@ class SupervisorController extends Controller
             'assignment_id' => ['required', 'integer'],
             'student_id' => ['required', 'integer', 'exists:students,id'],
             'clear' => ['sometimes', 'boolean'],
+            'correction_reason' => ['nullable', 'string', 'min:10', 'max:1000'],
             'score' => ['required_unless:clear,true', 'prohibited_if:clear,true', 'nullable', 'numeric', 'min:0'],
             'mini_score_id' => ['required_if:clear,true', 'nullable', 'integer', 'min:1'],
             'revision' => ['required_with:mini_score_id', 'nullable', 'string', 'size:64'],
@@ -809,7 +813,9 @@ class SupervisorController extends Controller
                 if ($reviewAssignment) {
                     if ($old) {
                         abort_unless((int) ($data['mini_score_id'] ?? 0) === (int) $old->id, 409, app()->getLocale() === 'ar' ? 'توجد علامة مسبقة. حدّث الصفحة قبل التعديل.' : 'A score already exists. Reload before editing.');
-                        app(\App\Services\ClinicalReviewEntry::class)->assertEditable($old, auth()->id(), $data['revision'] ?? null);
+                        $entryPolicy = app(\App\Services\ClinicalReviewEntry::class);
+                        $entryPolicy->assertEditable($old, auth()->id(), $data['revision'] ?? null, ! ($data['clear'] ?? false) && $entryPolicy->mayCorrectSupervisor(auth()->user()));
+                        $entryPolicy->assertCorrectionReason($old, auth()->id(), $data['correction_reason'] ?? null);
                     } else {
                         abort_if(! empty($data['mini_score_id']), 409);
                     }
@@ -823,10 +829,11 @@ class SupervisorController extends Controller
                     DB::table('clinical_mini_osce_scores')->where('id', $old->id)->delete();
                     return ['score' => null, 'max_score' => $max];
                 }
-                DB::table('clinical_mini_osce_scores')->updateOrInsert($key, ['entered_by_person_id' => $person->id, 'recorded_by_user_id' => auth()->id(),
-                    'recording_source' => $reviewAssignment && (int) $person->user_id !== (int) auth()->id() ? 'review' : 'supervisor',
+                DB::table('clinical_mini_osce_scores')->updateOrInsert($key, ['entered_by_person_id' => $person->id,
+                    'recorded_by_user_id' => $old && $reviewAssignment ? $old->recorded_by_user_id : auth()->id(),
+                    'recording_source' => $old && $reviewAssignment ? $old->recording_source : ($reviewAssignment && (int) $person->user_id !== (int) auth()->id() ? 'review' : 'supervisor'),
                     'score' => round((float) $data['score'], 2), 'max_score' => $old?->max_score ?? $max, 'created_at' => $old?->created_at ?? now(), 'updated_at' => now()]);
-                AuditLog::create(['user_id' => auth()->id(), 'action' => 'grade.mini_osce.recorded', 'entity_type' => \App\Models\Course::class, 'entity_id' => $rotation->course_id, 'changes' => [...$key, 'previous' => $old?->score, 'current' => $data['score'], 'mode' => $miniComponent->mini_osce_mode]]);
+                AuditLog::create(['user_id' => auth()->id(), 'action' => 'grade.mini_osce.recorded', 'entity_type' => \App\Models\Course::class, 'entity_id' => $rotation->course_id, 'changes' => [...$key, 'previous' => $old?->score, 'current' => $data['score'], 'mode' => $miniComponent->mini_osce_mode, 'recorded_by_user_id' => $old?->recorded_by_user_id, 'recording_source' => $old?->recording_source, 'mini_score_id' => $old?->id, 'correction_reason' => $data['correction_reason'] ?? null]]);
                 return ['score' => round((float) $data['score'], 2), 'max_score' => $max];
             });
         }

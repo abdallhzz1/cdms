@@ -323,6 +323,7 @@ const en = {
     attendance_note: { description: 'Add absence notes without changing attendance' },
     attendance_excuse: { description: 'Manage excuses' },
     assessment_view: { description: 'View assessment' },
+    assessment_correct_supervisor: { description: 'Correct clinical supervisor assessments with an audit reason' },
     assessment_create: { description: 'Create assessment' },
     assessment_submit: { description: 'Submit assessment' },
     assessment_approve: { description: 'Approve assessment' },

@@ -312,6 +312,7 @@ const ar: typeof en = {
     attendance_note: { description: 'إضافة ملاحظات الغياب دون تعديل الحضور' },
     attendance_excuse: { description: 'إدارة الأعذار' },
     assessment_view: { description: 'عرض التقييم' },
+    assessment_correct_supervisor: { description: 'تصحيح تقييمات المشرفين السريريين مع توثيق السبب' },
     assessment_create: { description: 'إنشاء تقييم' },
     assessment_submit: { description: 'تسليم التقييم' },
     assessment_approve: { description: 'اعتماد التقييم' },

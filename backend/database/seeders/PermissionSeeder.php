@@ -59,6 +59,7 @@ class PermissionSeeder extends Seeder
             ['code' => 'university_lectures.delete_with_attendance', 'module' => 'University Lectures', 'action' => 'DELETE_WITH_ATTENDANCE', 'description_key' => 'permissions.university_lectures_delete_with_attendance.description'],
             ['code' => 'assessment.view', 'module' => 'Assessment', 'action' => 'VIEW', 'description_key' => 'permissions.assessment_view.description'],
             ['code' => 'assessment.review', 'module' => 'Assessment', 'action' => 'REVIEW', 'description_key' => 'permissions.assessment_review.description'],
+            ['code' => 'assessment.correct_supervisor', 'module' => 'Assessment', 'action' => 'CORRECT_SUPERVISOR', 'description_key' => 'permissions.assessment_correct_supervisor.description'],
             ['code' => 'assessment.create', 'module' => 'Assessment', 'action' => 'CREATE', 'description_key' => 'permissions.assessment_create.description'],
             ['code' => 'assessment.submit', 'module' => 'Assessment', 'action' => 'SUBMIT', 'description_key' => 'permissions.assessment_submit.description'],
             ['code' => 'assessment.criteria.manage', 'module' => 'Assessment', 'action' => 'MANAGE_CRITERIA', 'description_key' => 'permissions.assessment_criteria_manage.description'],

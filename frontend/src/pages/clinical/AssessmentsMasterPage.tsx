@@ -18,16 +18,16 @@ type Student = { id: number; university_number: string; full_name_ar: string; fu
 type ReviewSubgroup = { id: number; name: string; student_count: number; week_count: number; students: Student[] };
 type ReviewPeriod = { key:string; period:Named|null; startDate:string };
 type ReviewGroup = { clinical_periods?:ReviewPeriod[]; key: string; academic_year: Named | null; group_name: string; academic_level: string | null; student_count: number; subgroups: ReviewSubgroup[] };
-type ReviewAssessment = { id: number; status: string; score: string | number | null; max_score: string | number; notes: string | null; evaluator: Person | null; can_edit?: boolean; revision?: string };
+type ReviewAssessment = { id: number; status: string; score: string | number | null; max_score: string | number; notes: string | null; evaluator: Person | null; can_edit?: boolean; can_clear?: boolean; requires_correction_reason?: boolean; revision?: string };
 type ReviewAssignment = { id: number; supervisor: Person | null; training_site: Named | null; max_score: number; template_id: number | null };
 type ReviewStudent = { student: Student; supervisors: Person[]; can_enter?: boolean; assessment_assignments?: ReviewAssignment[]; assessments: ReviewAssessment[]; mini_entry?: MiniReviewRow; mini_osce?:{score:number|string;max_score:number|string}|null; ready: boolean };
 type ReviewWeek = { mini?: boolean; number: number; start_week?: number; block_code?: string | null; start_date: string | null; end_date: string | null; student_count: number; ready_count: number; students: ReviewStudent[] };
 type ReviewRotation = { id: number; course: Named | null; clinical_period: Named | null; weeks: ReviewWeek[] };
 type FinalOsceStudent = { student: Student; osce_score: string | number | null; grade_status: string | null; recorded_by: { id: number; name: string } | null; mini_entry?: MiniReviewRow };
 type FinalOsceCourse = { course: Named; academic_year: Named | null; max_score: string | number; entry_mode: string; student_count: number; recorded_count: number; students: FinalOsceStudent[] };
-type MiniReviewRow = { student: Student; rotation_id: number; assignment_id?: number; mini_score_id?: number|null; can_edit?: boolean; can_enter?: boolean; revision?: string|null; checkpoint_week?: number|null; supervisor: Person|null; score: number|string|null; max_score: number|string };
+type MiniReviewRow = { student: Student; rotation_id: number; assignment_id?: number; mini_score_id?: number|null; can_edit?: boolean; can_clear?: boolean; requires_correction_reason?: boolean; can_enter?: boolean; revision?: string|null; checkpoint_week?: number|null; supervisor: Person|null; score: number|string|null; max_score: number|string };
 type MiniExam = { course: Named; academic_year: Named|null; mode: string; max_score: number|string; students: MiniReviewRow[] };
-type ReviewEntryPayload = { assignment_id: number; student_id: number; evaluation_week?: number; assessment_id?: number; revision?: string } & ({ score: number; clear?: false } | { clear: true; score?: never });
+type ReviewEntryPayload = { assignment_id: number; student_id: number; evaluation_week?: number; assessment_id?: number; revision?: string; correction_reason?: string } & ({ score: number; clear?: false } | { clear: true; score?: never });
 type ReviewDetail = { subgroup_id: number; rotations: ReviewRotation[]; final_osce?: FinalOsceCourse[]; mini_osce?: MiniExam[] };
 
 const dateLabel = (value: string | null, ar: boolean) => value
@@ -416,6 +416,7 @@ function ReviewAssessmentForm({ row, week, ar, loading, error, onSubmit }: {
   const tr = (arabic: string, english: string) => ar ? arabic : english;
   const editable = row.assessments.find(item => item.can_edit);
   const assignments = (row.assessment_assignments ?? []).filter(item => !editable || item.supervisor?.id === editable.evaluator?.id);
+  const [correctionReason, setCorrectionReason] = useState('');
   const [assignmentId, setAssignmentId] = useState(String(assignments[0]?.id ?? ''));
   const [score, setScore] = useState(editable?.score === null || editable?.score === undefined ? '' : String(Number(editable.score)));
   const assignment = assignments.find(item => String(item.id) === assignmentId) ?? assignments[0];
@@ -427,19 +428,24 @@ function ReviewAssessmentForm({ row, week, ar, loading, error, onSubmit }: {
   return <form className="space-y-3 border-t border-slate-200 bg-slate-50 px-4 py-4" onSubmit={event => {
     event.preventDefault();
     if (!assignment || maxScore <= 0) return;
-    onSubmit({ assignment_id: assignment.id, student_id: row.student.id, ...(week.number > 0 ? { evaluation_week: week.number } : {}), score: Number(score), ...(editable ? {assessment_id:editable.id,revision:editable.revision} : {}) });
+    onSubmit({ assignment_id: assignment.id, student_id: row.student.id, ...(week.number > 0 ? { evaluation_week: week.number } : {}), score: Number(score), ...(editable ? {assessment_id:editable.id,revision:editable.revision} : {}), ...(editable?.requires_correction_reason ? {correction_reason:correctionReason.trim()} : {}) });
   }}>
-    <h6 className="text-xs font-black text-slate-800">{editable ? tr('تعديل التقييم الذي أدخلته', 'Edit your assessment') : tr('إدخال تقييم باسم المشرف السريري', 'Enter assessment for clinical supervisor')}</h6>
+    <h6 className="text-xs font-black text-slate-800">{editable?.requires_correction_reason ? tr('تصحيح تقييم المشرف', 'Correct supervisor assessment') : editable ? tr('تعديل التقييم الذي أدخلته', 'Edit your assessment') : tr('إدخال تقييم باسم المشرف السريري', 'Enter assessment for clinical supervisor')}</h6>
     {assignments.length > 1 && <label className="block space-y-1 text-[11px] font-bold text-slate-600">{tr('المشرف المكلّف', 'Assigned supervisor')}<select value={assignmentId} onChange={event => setAssignmentId(event.target.value)} className="h-10 w-full rounded-lg border border-slate-200 bg-white px-3 text-xs text-slate-900">{assignments.map(item => <option key={item.id} value={item.id}>{item.supervisor ? personName(item.supervisor, ar) : '—'}{item.training_site ? ` · ${courseName(item.training_site, ar)}` : ''}</option>)}</select></label>}
     {assignment && <p className="text-[11px] text-slate-600">{tr('سيُسجّل باسم:', 'Recorded for:')} <b className="text-slate-800">{personName(assignment.supervisor, ar)}</b></p>}
     {maxScore <= 0 ? <p className="text-xs text-amber-800">{tr('لا يوجد نموذج تقييم معتمد لهذا المساق والدفعة.', 'No active assessment template is configured for this course and cohort.')}</p> : <>
       <label className="block space-y-1 text-[11px] font-bold text-slate-600">{tr('العلامة', 'Score')}<span dir="ltr" className="ms-1 text-slate-400">/ {maxScore}</span><input type="number" required min="0" max={maxScore} step="0.01" value={score} onChange={event => setScore(event.target.value)} className="h-10 w-full rounded-lg border border-slate-200 bg-white px-3 text-sm font-bold text-slate-900" /></label>
     </>}
+    {editable?.requires_correction_reason && <CorrectionReasonField value={correctionReason} onChange={setCorrectionReason} ar={ar} />}
     {error && <p role="alert" className="text-xs font-bold text-red-700">{error}</p>}
-    <div className="flex flex-wrap items-start gap-2"><button type="submit" disabled={loading || maxScore <= 0 || !score} className="min-h-11 rounded-lg bg-teal-700 px-4 text-xs font-bold text-white disabled:cursor-not-allowed disabled:opacity-50">{loading ? tr('جارٍ الحفظ…', 'Saving…') : editable ? tr('حفظ التعديل', 'Save changes') : tr('حفظ وإرسال التقييم', 'Save and submit assessment')}</button>
-      {editable && editable.score !== null && <ClearScoreAction ar={ar} loading={loading} onClear={() => onSubmit({ assignment_id: assignment.id, student_id: row.student.id, ...(week.number > 0 ? { evaluation_week: week.number } : {}), assessment_id: editable.id, revision: editable.revision, clear: true })} />}
+    <div className="flex flex-wrap items-start gap-2"><button type="submit" disabled={loading || maxScore <= 0 || !score || (editable?.requires_correction_reason && correctionReason.trim().length < 10)} className="min-h-11 rounded-lg bg-teal-700 px-4 text-xs font-bold text-white disabled:cursor-not-allowed disabled:opacity-50">{loading ? tr('جارٍ الحفظ…', 'Saving…') : editable?.requires_correction_reason ? tr('حفظ التصحيح', 'Save correction') : editable ? tr('حفظ التعديل', 'Save changes') : tr('حفظ وإرسال التقييم', 'Save and submit assessment')}</button>
+      {editable?.can_clear && editable.score !== null && <ClearScoreAction ar={ar} loading={loading} onClear={() => onSubmit({ assignment_id: assignment.id, student_id: row.student.id, ...(week.number > 0 ? { evaluation_week: week.number } : {}), assessment_id: editable.id, revision: editable.revision, clear: true })} />}
     </div>
   </form>;
+}
+
+function CorrectionReasonField({ value, onChange, ar }: { value: string; onChange: (value: string) => void; ar: boolean }) {
+  return <label className="block space-y-1 text-xs font-bold text-slate-600">{ar ? 'سبب تصحيح العلامة' : 'Reason for correcting the score'}<textarea required minLength={10} maxLength={1000} value={value} onChange={event => onChange(event.target.value)} rows={3} className="block w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-base font-normal text-slate-900" /><span className="block text-[11px] font-normal leading-5 text-slate-500">{ar ? '10 أحرف على الأقل. يُحفظ السبب والعلامة السابقة باسمك في سجل التدقيق.' : 'At least 10 characters. Your reason and the previous score are saved in the audit log.'}</span></label>;
 }
 
 function ClearScoreAction({ ar, loading, onClear }: { ar: boolean; loading: boolean; onClear: () => void }) {
@@ -470,11 +476,13 @@ function MiniOsceForm({row, ar, onSaved}: {row: MiniReviewRow; ar: boolean; onSa
   const {can} = useAuth();
   const queryClient = useQueryClient();
   const [score, setScore] = useState(row.score === null ? '' : String(Number(row.score)));
+  const [correctionReason, setCorrectionReason] = useState('');
   const tr = (arabic: string, english: string) => ar ? arabic : english;
   const save = useMutation({
     mutationFn: (clear: boolean) => apiFetch('/clinical-assessments/review-mini-osce', {method:'POST',body:{
       assignment_id:row.assignment_id,student_id:row.student.id,...(clear ? {clear:true} : {score:Number(score)}),
       ...(row.mini_score_id ? {mini_score_id:row.mini_score_id,revision:row.revision} : {}),
+      ...(row.requires_correction_reason ? {correction_reason:correctionReason.trim()} : {}),
     }}),
     onSuccess: async () => {
       await Promise.all([queryClient.invalidateQueries({queryKey:['clinical-assessment-review-subgroup']}), queryClient.invalidateQueries({queryKey:['grade-roster']})]);
@@ -483,12 +491,13 @@ function MiniOsceForm({row, ar, onSaved}: {row: MiniReviewRow; ar: boolean; onSa
   });
   if (!can('assessment.review') || row.can_enter === false || !row.assignment_id || (row.score !== null && !row.can_edit)) return null;
   return <form className="space-y-3 border-t border-slate-200 bg-slate-50 px-4 py-4" onSubmit={event => {event.preventDefault();save.mutate(false);}}>
-    <h6 className="text-xs font-black text-slate-800">{row.score === null ? tr('إدخال الميني أوسكي', 'Enter Mini OSCE') : tr('تعديل الميني أوسكي الذي أدخلته', 'Edit your Mini OSCE')}</h6>
+    <h6 className="text-xs font-black text-slate-800">{row.requires_correction_reason ? tr('تصحيح ميني أوسكي المشرف', 'Correct supervisor Mini OSCE') : row.score === null ? tr('إدخال الميني أوسكي', 'Enter Mini OSCE') : tr('تعديل الميني أوسكي الذي أدخلته', 'Edit your Mini OSCE')}</h6>
     <p className="text-[11px] text-slate-600">{tr('سيُسجّل باسم:', 'Recorded for:')} <b>{personName(row.supervisor, ar)}</b></p>
     <label className="block space-y-1 text-xs font-bold text-slate-600">{tr('العلامة', 'Score')}<span dir="ltr" className="ms-1 text-slate-400">/ {Number(row.max_score)}</span><input type="number" min="0" max={Number(row.max_score)} step="0.01" required value={score} onChange={event => setScore(event.target.value)} className="h-11 w-full rounded-lg border border-slate-200 bg-white px-3 text-base font-bold text-slate-900" /></label>
+    {row.requires_correction_reason && <CorrectionReasonField value={correctionReason} onChange={setCorrectionReason} ar={ar} />}
     {save.error && <p role="alert" className="text-xs font-bold text-red-700">{save.error instanceof Error ? save.error.message : tr('تعذر الحفظ.', 'Unable to save.')}</p>}
-    <div className="flex flex-wrap items-start gap-2"><button type="submit" disabled={save.isPending || !score || Number(row.max_score) <= 0} className="min-h-11 rounded-lg bg-teal-700 px-4 text-xs font-bold text-white disabled:opacity-50">{save.isPending ? tr('جارٍ الحفظ…', 'Saving…') : row.score === null ? tr('حفظ وإرسال التقييم', 'Save and submit assessment') : tr('حفظ التعديل', 'Save changes')}</button>
-      {row.can_edit && row.mini_score_id && row.score !== null && <ClearScoreAction ar={ar} loading={save.isPending} onClear={() => save.mutate(true)} />}
+    <div className="flex flex-wrap items-start gap-2"><button type="submit" disabled={save.isPending || !score || Number(row.max_score) <= 0 || (row.requires_correction_reason && correctionReason.trim().length < 10)} className="min-h-11 rounded-lg bg-teal-700 px-4 text-xs font-bold text-white disabled:opacity-50">{save.isPending ? tr('جارٍ الحفظ…', 'Saving…') : row.requires_correction_reason ? tr('حفظ التصحيح', 'Save correction') : row.score === null ? tr('حفظ وإرسال التقييم', 'Save and submit assessment') : tr('حفظ التعديل', 'Save changes')}</button>
+      {row.can_clear && row.mini_score_id && row.score !== null && <ClearScoreAction ar={ar} loading={save.isPending} onClear={() => save.mutate(true)} />}
     </div>
   </form>;
 }

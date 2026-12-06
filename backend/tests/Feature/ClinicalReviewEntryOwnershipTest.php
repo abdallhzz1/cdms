@@ -61,6 +61,123 @@ class ClinicalReviewEntryOwnershipTest extends TestCase
         return ['assignment_id' => $this->assignment->id, 'student_id' => $this->assignment->student_id, 'score' => 4];
     }
 
+    private function administrativeAssistant(): User
+    {
+        $migration = require database_path('migrations/2026_12_06_190000_grant_admin_assistant_supervisor_score_correction.php');
+        $migration->up();
+        $user = User::factory()->create();
+        $user->roles()->attach(Role::where('code', 'ADMIN_ASSISTANT')->firstOrFail());
+        return $user;
+    }
+
+    public function test_only_the_admin_assistant_gets_the_new_default_permission_and_can_correct_with_a_reason(): void
+    {
+        $this->component->update(['mini_osce_mode' => 'direct']);
+        $admin = $this->administrativeAssistant();
+        $permission = Permission::where('code', 'assessment.correct_supervisor')->firstOrFail();
+        $this->assertSame(['ADMIN_ASSISTANT'], $permission->roles()->pluck('code')->all());
+        $url = '/api/v1/clinical-assessments/review-entry';
+        $this->actingAs($this->reviewer)->postJson($url, $this->payload())->assertOk();
+        $mark = ClinicalAssessment::firstOrFail();
+        $mark->update(['recording_source' => 'supervisor', 'recorded_by_user_id' => $this->supervisor->id]);
+        $edit = [...$this->payload(), 'assessment_id' => $mark->id, 'revision' => app(ClinicalReviewEntry::class)->revision($mark->fresh()), 'score' => 0];
+        $this->postJson($url, [...$edit, 'correction_reason' => 'Correct supervisor entry mistake'])->assertForbidden();
+        $this->actingAs($admin)->getJson('/api/v1/clinical-assessments/review-subgroup?subgroup_id='.$this->assignment->student_subgroup_id)->assertOk()
+            ->assertJsonPath('data.rotations.0.weeks.0.students.0.assessments.0.can_edit', true)
+            ->assertJsonPath('data.rotations.0.weeks.0.students.0.assessments.0.can_clear', false)
+            ->assertJsonPath('data.rotations.0.weeks.0.students.0.assessments.0.requires_correction_reason', true);
+        $this->postJson($url, $edit)->assertUnprocessable()->assertJsonValidationErrors('correction_reason');
+        $this->postJson($url, [...$edit, 'score' => 11, 'correction_reason' => 'Correct supervisor entry mistake'])->assertUnprocessable();
+        $clear = $edit; unset($clear['score']);
+        $this->postJson($url, [...$clear, 'clear' => true])->assertForbidden();
+        $this->postJson($url, [...$edit, 'correction_reason' => 'Correct supervisor entry mistake'])->assertOk()->assertJsonPath('data.score', '0.00');
+        $rotation = $this->assignment->rotationBlock->rotation;
+        $this->assertEquals(0, app(\App\Services\ClinicalGradeCalculator::class)->scores([$this->assignment->student_id], $rotation->course_id, $rotation->academic_year_id)->get($this->assignment->student_id));
+        $this->postJson($url, [...$edit, 'correction_reason' => 'Another stale correction attempt'])->assertConflict();
+        $this->assertSame('supervisor', $mark->fresh()->recording_source);
+        $this->assertEquals($this->supervisor->id, $mark->fresh()->recorded_by_user_id);
+        $this->assertEquals($this->assignment->supervisor_id, $mark->fresh()->evaluator_person_id);
+        $audit = AuditLog::where('action', 'assessment.review.corrected')->firstOrFail();
+        $this->assertEquals($admin->id, $audit->user_id);
+        $this->assertEquals(7, $audit->changes['before']['score']);
+        $this->assertEquals(0, $audit->changes['after']['score']);
+        $this->assertSame('Correct supervisor entry mistake', $audit->changes['correction_reason']);
+        $admin->roles()->first()->permissions()->detach($permission->id);
+        $this->postJson($url, [...$edit, 'revision' => app(ClinicalReviewEntry::class)->revision($mark->fresh()), 'correction_reason' => 'Revoked permission attempt'])->assertForbidden();
+    }
+
+    public function test_supervisor_correction_cannot_bypass_grade_closure_or_claim_another_reviewers_entry(): void
+    {
+        $admin = $this->administrativeAssistant();
+        $url = '/api/v1/clinical-assessments/review-entry';
+        $this->actingAs($this->reviewer)->postJson($url, $this->payload())->assertOk();
+        $mark = ClinicalAssessment::firstOrFail();
+        $edit = [...$this->payload(), 'assessment_id' => $mark->id, 'revision' => app(ClinicalReviewEntry::class)->revision($mark), 'score' => 2, 'correction_reason' => 'Correct supervisor entry mistake'];
+        $this->actingAs($admin)->postJson($url, $edit)->assertForbidden();
+        $mark->update(['recording_source' => 'supervisor', 'recorded_by_user_id' => $this->supervisor->id, 'status' => 'approved']);
+        $edit['revision'] = app(ClinicalReviewEntry::class)->revision($mark->fresh());
+        $rotation = $this->assignment->rotationBlock->rotation;
+        $enrollment = StudentCourseEnrollment::create(['student_id' => $this->assignment->student_id, 'course_id' => $rotation->course_id, 'academic_year_id' => $rotation->academic_year_id, 'semester' => 'FIRST', 'status' => 'enrolled']);
+        $grade = GradeEntry::create(['student_course_enrollment_id' => $enrollment->id, 'status' => 'submitted', 'max_score' => 100]);
+        foreach (['submitted', 'approved', 'published', 'locked'] as $status) {
+            $grade->update(['status' => $status]);
+            $this->postJson($url, $edit)->assertUnprocessable();
+        }
+        $this->assertEquals(7, $mark->fresh()->score);
+        $grade->update(['status' => 'draft']);
+        $this->postJson($url, [...$edit, 'student_id' => Student::factory()->create()->id])->assertNotFound();
+        $this->postJson($url, $edit)->assertOk()->assertJsonPath('data.status', 'approved');
+        $this->assertEquals(2, $mark->fresh()->score);
+    }
+
+    public function test_admin_mini_osce_correction_preserves_the_supervisors_identity_in_both_modes(): void
+    {
+        $admin = $this->administrativeAssistant();
+        foreach (['weekly_average', 'direct'] as $mode) {
+            $this->component->update(['mini_osce_mode' => $mode]);
+            $this->assignment->rotationBlock->update(['to_week' => $mode === 'direct' ? 6 : 12]);
+            $this->actingAs($this->reviewer)->postJson('/api/v1/clinical-assessments/review-entry', $this->payload())->assertOk();
+            $url = '/api/v1/clinical-assessments/review-mini-osce';
+            $this->actingAs($this->reviewer)->postJson($url, $this->miniPayload())->assertOk();
+            $old = DB::table('clinical_mini_osce_scores')->first();
+            DB::table('clinical_mini_osce_scores')->where('id', $old->id)->update(['recording_source' => 'supervisor', 'recorded_by_user_id' => $this->supervisor->id]);
+            $old = DB::table('clinical_mini_osce_scores')->first();
+            $edit = [...$this->miniPayload(), 'mini_score_id' => $old->id, 'revision' => app(ClinicalReviewEntry::class)->revision($old), 'score' => 0];
+            $this->actingAs($admin)->postJson($url, $edit)->assertUnprocessable()->assertJsonValidationErrors('correction_reason');
+            $this->postJson($url, [...$edit, 'correction_reason' => 'Correct Mini OSCE entry mistake'])->assertOk()->assertJsonPath('data.score', 0);
+            $updated = DB::table('clinical_mini_osce_scores')->first();
+            $this->assertSame('supervisor', $updated->recording_source);
+            $this->assertEquals($this->supervisor->id, $updated->recorded_by_user_id);
+            $this->assertEquals($this->assignment->supervisor_id, $updated->entered_by_person_id);
+            $rotation = $this->assignment->rotationBlock->rotation;
+            if ($mode === 'weekly_average') {
+                $this->assertEquals(7, app(\App\Services\ClinicalGradeCalculator::class)->scores([$this->assignment->student_id], $rotation->course_id, $rotation->academic_year_id)->get($this->assignment->student_id));
+            } else {
+                $this->assertEquals(0, app(\App\Services\CourseMiniOsce::class)->directScore($this->assignment->student_id, $rotation->course_id, $rotation->academic_year_id));
+            }
+            $this->actingAs($this->reviewer)->postJson($url, [...$edit, 'revision' => app(ClinicalReviewEntry::class)->revision($updated)])->assertForbidden();
+            $clear = $edit; unset($clear['score']);
+            $this->actingAs($admin)->postJson($url, [...$clear, 'revision' => app(ClinicalReviewEntry::class)->revision($updated), 'clear' => true])->assertForbidden();
+            $audit = AuditLog::where('action', 'grade.mini_osce.recorded')->where('user_id', $admin->id)->latest('id')->firstOrFail();
+            $this->assertEquals(4, $audit->changes['previous']);
+            $this->assertEquals(0, $audit->changes['current']);
+            $this->assertSame('Correct Mini OSCE entry mistake', $audit->changes['correction_reason']);
+            DB::table('clinical_mini_osce_scores')->delete();
+            ClinicalAssessment::query()->delete();
+        }
+    }
+
+    public function test_legacy_supervisor_marks_require_the_new_permission_and_retain_unknown_provenance(): void
+    {
+        $admin = $this->administrativeAssistant();
+        $this->actingAs($this->reviewer)->postJson('/api/v1/clinical-assessments/review-entry', $this->payload())->assertOk();
+        $mark = ClinicalAssessment::firstOrFail(); $mark->update(['recording_source' => null, 'recorded_by_user_id' => null]);
+        $edit = [...$this->payload(), 'assessment_id' => $mark->id, 'revision' => app(ClinicalReviewEntry::class)->revision($mark->fresh()), 'score' => 9, 'correction_reason' => 'Verified old paper assessment score'];
+        $this->postJson('/api/v1/clinical-assessments/review-entry', $edit)->assertForbidden();
+        $this->actingAs($admin)->postJson('/api/v1/clinical-assessments/review-entry', $edit)->assertOk();
+        $this->assertNull($mark->fresh()->recording_source); $this->assertNull($mark->fresh()->recorded_by_user_id);
+    }
+
     public function test_reviewer_can_correct_only_their_own_weekly_entry_with_audit_and_stale_request_protection(): void
     {
         $saved = $this->actingAs($this->reviewer)->postJson('/api/v1/clinical-assessments/review-entry', $this->payload())->assertOk()->json('data');
