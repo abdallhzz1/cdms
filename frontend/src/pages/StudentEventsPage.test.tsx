@@ -21,7 +21,7 @@ it('shows student and guest details in one simple register and prepares a fixed 
     if (path.includes('/auth/me')) return envelope({ id: 1, roles: ['RTA'], permissions: ['view', 'attendance.manage'].map(code => ({ code: 'student_events.' + code, scope: 'global' })) });
     if (path.endsWith('/18/qr')) return envelope({ mode: 'simple', check_in_url: '/event-check-in/' + event.public_id, expires_at: null, check_in_enabled: false });
     if (path.includes('/18/attendance')) return envelope({ data: [
-      { id: 1, student: null, attendee_type: 'student', attendee_name: 'Self-reported student', university_number: '22001234', source: 'static_qr', checked_in_at: event.starts_at },
+      { id: 1, student: null, attendee_type: 'student', attendee_name: 'Self-reported student', university_number: '22001234', academic_level: 'fourth', source: 'static_qr', checked_in_at: event.starts_at },
       { id: 2, student: null, attendee_type: 'guest', attendee_name: 'External guest', phone: '+970599123456', workplace: 'External Hospital', source: 'static_qr', checked_in_at: event.starts_at },
       { id: 3, student: null, attendee_type: 'staff', attendee_name: 'University employee', phone: '+970569123456', workplace: 'Faculty of Medicine', source: 'static_qr', checked_in_at: event.starts_at },
     ], current_page: 1, last_page: 1, total: 3 });
@@ -32,6 +32,7 @@ it('shows student and guest details in one simple register and prepares a fixed 
   renderWithProviders(<StudentEventsPage />);
   await userEvent.click(await screen.findByRole('button', { name: /Register/ }));
   expect(await screen.findByText('Self-reported student')).toBeVisible();
+  expect(screen.getByText('Year 4', { exact: false })).toBeVisible();
   expect(screen.getByText('External guest')).toBeVisible();
   expect(screen.getByText('+970599123456')).toBeVisible();
   expect(screen.getByText(/External Hospital/)).toBeVisible();

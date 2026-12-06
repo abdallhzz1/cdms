@@ -4,6 +4,9 @@ namespace Tests\Feature;
 
 use App\Models\{AuditLog, Student, StudentEvent, StudentEventAttendance, Role, User};
 use App\Services\StudentEventQrService;
+use App\Services\SimpleEventDevice;
+use Illuminate\Support\Facades\Crypt;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Str;
 use Tests\TestCase;
@@ -22,6 +25,7 @@ class SimpleEventAttendanceTest extends TestCase
         $this->admin = User::factory()->create();
         $this->admin->roles()->attach(Role::where('code', 'SYS_ADMIN')->firstOrFail());
         $this->event = StudentEvent::create($this->payload() + ['public_id' => Str::uuid()->toString(), 'status' => 'published', 'check_in_enabled' => true]);
+        $this->newDevice();
         $this->withHeaders(['Origin' => 'http://localhost', 'X-Requested-With' => 'XMLHttpRequest']);
     }
 
@@ -32,8 +36,15 @@ class SimpleEventAttendanceTest extends TestCase
             'attendance_mode' => 'simple', 'eligible_levels' => ['first', 'second', 'third', 'fourth', 'fifth', 'sixth']];
     }
 
+    private function newDevice(): string
+    {
+        $cookie = Crypt::encryptString(Str::random(64));
+        $this->withCredentials()->withUnencryptedCookie(SimpleEventDevice::COOKIE, $cookie);
+        return $cookie;
+    }
+
     private function path(): string { return '/api/v1/public/student-events/simple/'.$this->event->public_id; }
-    private function student(): array { return ['attendee_type' => 'student', 'name' => 'اسم الطالب كما كتبه', 'university_number' => '٠٠٢٢١٠٠٠١']; }
+    private function student(): array { return ['attendee_type' => 'student', 'name' => 'اسم الطالب كما كتبه', 'university_number' => '٠٠٢٢١٠٠٠١', 'academic_level' => 'fourth']; }
 
     public function test_organizer_can_create_and_edit_a_simple_event_without_selecting_student_years(): void
     {
@@ -67,8 +78,10 @@ class SimpleEventAttendanceTest extends TestCase
     {
         $this->postJson($this->path(), ['attendee_type' => 'guest', 'name' => 'ضيف خارجي', 'phone' => '٠٥٩٩ ١٢٣ ٤٥٦', 'workplace' => 'مستشفى خارجي'])->assertOk();
         $this->postJson($this->path(), ['attendee_type' => 'guest', 'name' => 'Other name', 'phone' => '00970-599-123456'])->assertOk()->assertJsonPath('data.already_recorded', true);
+        $this->newDevice();
         $this->postJson($this->path(), ['attendee_type' => 'guest', 'name' => 'Another guest', 'phone' => '+442071234567'])->assertOk();
-        $this->postJson($this->path(), ['attendee_type' => 'student', 'name' => 'Student with numeric phone-like ID', 'university_number' => '970599123456'])->assertOk();
+        $this->newDevice();
+        $this->postJson($this->path(), ['attendee_type' => 'student', 'name' => 'Student with numeric phone-like ID', 'university_number' => '970599123456', 'academic_level' => 'sixth'])->assertOk();
         $this->assertDatabaseCount('student_event_attendances', 3);
         $this->assertDatabaseHas('student_event_attendances', ['attendee_name' => 'ضيف خارجي', 'phone' => '+970599123456', 'workplace' => 'مستشفى خارجي', 'university_number' => null]);
         $this->assertDatabaseHas('student_event_attendances', ['attendee_name' => 'Another guest', 'workplace' => null]);
@@ -107,6 +120,7 @@ class SimpleEventAttendanceTest extends TestCase
         $this->postJson($this->path(), [...$staff, 'attendee_type' => 'guest', 'name' => 'Changed name', 'phone' => '+970569123456'])
             ->assertOk()->assertJsonPath('data.already_recorded', true);
         $this->assertSame($row->toArray(), $row->fresh()->toArray());
+        $this->newDevice();
         $this->postJson($this->path(), ['attendee_type' => 'staff', 'name' => 'Another employee', 'phone' => '0599888777'])->assertOk();
         $this->assertDatabaseHas('student_event_attendances', ['attendee_type' => 'staff', 'attendee_name' => 'Another employee', 'workplace' => null]);
         $this->postJson($this->path(), ['attendee_type' => 'staff', 'name' => 'Missing phone'])->assertUnprocessable()->assertJsonValidationErrors('phone');
@@ -142,7 +156,87 @@ class SimpleEventAttendanceTest extends TestCase
 
     public function test_one_shared_hall_network_does_not_merge_different_attendees_into_a_small_rate_bucket(): void
     {
-        for ($i = 0; $i < 80; $i++) $this->postJson($this->path(), ['attendee_type' => 'student', 'name' => 'Student '.$i, 'university_number' => '2200'.str_pad((string) $i, 4, '0', STR_PAD_LEFT)])->assertOk();
+        for ($i = 0; $i < 80; $i++) {
+            $this->newDevice();
+            $this->postJson($this->path(), ['attendee_type' => 'student', 'name' => 'Student '.$i, 'university_number' => '2200'.str_pad((string) $i, 4, '0', STR_PAD_LEFT), 'academic_level' => 'fourth'])->assertOk();
+        }
         $this->assertDatabaseCount('student_event_attendances', 80);
+        $this->assertDatabaseCount('simple_event_device_claims', 80);
+    }
+
+    public function test_one_browser_is_bound_to_one_person_across_types_but_can_attend_other_events(): void
+    {
+        $this->postJson($this->path(), $this->student())->assertOk();
+        $this->assertDatabaseHas('student_event_attendances', ['academic_level' => 'fourth', 'university_number' => '002210001']);
+        $response = $this->getJson($this->path())->assertOk()->assertJsonPath('data.device_status', 'registered');
+        $response->assertJsonMissingPath('data.attendee_name')->assertJsonMissingPath('data.university_number');
+        $this->postJson($this->path(), [...$this->student(), 'university_number' => '22330001'])->assertUnprocessable()->assertJsonValidationErrors('device');
+        foreach (['staff', 'guest'] as $type) $this->postJson($this->path(), ['attendee_type' => $type, 'name' => 'Someone else', 'phone' => '0599111222'])->assertUnprocessable()->assertJsonValidationErrors('device');
+        $this->assertDatabaseCount('student_event_attendances', 1);
+        $this->assertDatabaseCount('simple_event_device_claims', 1);
+        $this->event = StudentEvent::create($this->payload() + ['public_id' => Str::uuid()->toString(), 'status' => 'published', 'check_in_enabled' => true]);
+        $this->getJson($this->path())->assertOk()->assertJsonPath('data.device_status', 'available');
+        $this->postJson($this->path(), $this->student())->assertOk()->assertJsonPath('data.already_recorded', false);
+        $this->assertDatabaseCount('student_event_attendances', 2);
+    }
+
+    public function test_a_second_browser_confirming_an_existing_attendee_is_bound_without_changing_details(): void
+    {
+        $first = $this->newDevice();
+        $this->postJson($this->path(), $this->student())->assertOk();
+        $row = StudentEventAttendance::firstOrFail();
+        $this->newDevice();
+        $this->postJson($this->path(), [...$this->student(), 'academic_level' => 'sixth', 'name' => 'Another name'])->assertOk()->assertJsonPath('data.already_recorded', true);
+        $this->assertSame($row->toArray(), $row->fresh()->toArray());
+        $this->assertDatabaseCount('student_event_attendances', 1);
+        $this->assertDatabaseCount('simple_event_device_claims', 2);
+        $this->postJson($this->path(), [...$this->student(), 'university_number' => '22330002'])->assertUnprocessable()->assertJsonValidationErrors('device');
+        $this->actingAs($this->admin)->postJson('/api/v1/student-events/'.$this->event->id.'/attendance/'.$row->id.'/void', ['reason' => 'An invalid test attendance entry'])->assertOk();
+        $this->getJson($this->path())->assertOk()->assertJsonPath('data.device_status', 'voided');
+        $this->postJson($this->path(), [...$this->student(), 'university_number' => '22330002'])->assertUnprocessable();
+        $this->withUnencryptedCookie(SimpleEventDevice::COOKIE, $first);
+        $this->getJson($this->path())->assertOk()->assertJsonPath('data.device_status', 'voided');
+        $this->assertDatabaseCount('simple_event_device_claims', 2);
+    }
+
+    public function test_browser_cookie_is_required_http_only_and_not_exposed_in_the_public_response(): void
+    {
+        foreach (['', 'forged-token', Crypt::encryptString('wrong-length')] as $cookie) {
+            $this->withUnencryptedCookie(SimpleEventDevice::COOKIE, $cookie);
+            $this->postJson($this->path(), $this->student())->assertUnprocessable()->assertJsonValidationErrors('device');
+        }
+        $response = $this->getJson($this->path())->assertOk()->assertJsonPath('data.device_status', 'available');
+        $cookie = collect($response->headers->getCookies())->first(fn ($c) => $c->getName() === SimpleEventDevice::COOKIE);
+        $this->assertNotNull($cookie); $this->assertTrue($cookie->isHttpOnly());
+        $this->assertSame('lax', $cookie->getSameSite()); $this->assertSame('/', $cookie->getPath());
+        $this->assertStringContainsString('no-store', $response->headers->get('Cache-Control'));
+        $secure = app(SimpleEventDevice::class)->cookie(\Illuminate\Http\Request::create('https://example.test'), Str::random(64));
+        $this->assertTrue($secure->isSecure());
+        $this->assertSame(64, strlen(Crypt::decryptString($cookie->getValue())));
+        $this->assertStringNotContainsString($cookie->getValue(), $response->getContent());
+        $this->withUnencryptedCookie(SimpleEventDevice::COOKIE, $cookie->getValue());
+        $this->postJson($this->path(), $this->student())->assertOk();
+        $this->assertDatabaseCount('student_event_attendances', 1);
+    }
+
+    public function test_year_is_required_only_for_students_and_device_hashes_are_never_added_to_the_roster(): void
+    {
+        $input = $this->student(); unset($input['academic_level']);
+        $this->postJson($this->path(), $input)->assertUnprocessable()->assertJsonValidationErrors('academic_level');
+        $this->postJson($this->path(), [...$input, 'academic_level' => 'seventh'])->assertUnprocessable();
+        $this->postJson($this->path(), ['attendee_type' => 'guest', 'name' => 'Guest', 'phone' => '0599222333', 'academic_level' => 'first'])->assertUnprocessable();
+        $this->postJson($this->path(), $this->student())->assertOk();
+        $this->actingAs($this->admin)->getJson('/api/v1/student-events/'.$this->event->id.'/attendance')->assertOk()
+            ->assertJsonPath('data.data.0.academic_level', 'fourth')->assertJsonMissingPath('data.data.0.device_hash');
+        $this->assertNotEmpty(DB::table('simple_event_device_claims')->value('device_hash'));
+    }
+
+    public function test_authorized_event_deletion_cleans_up_its_browser_claims(): void
+    {
+        $this->postJson($this->path(), $this->student())->assertOk();
+        $this->actingAs($this->admin)->deleteJson('/api/v1/student-events/'.$this->event->id,
+            ['confirmation' => $this->event->title_ar, 'reason' => 'Remove this test event and its attendance'])->assertOk();
+        $this->assertDatabaseCount('simple_event_device_claims', 0);
+        $this->assertDatabaseCount('student_event_attendances', 0);
     }
 }

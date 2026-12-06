@@ -25,4 +25,6 @@ return [
     'delete_confirmation' => 'Type the event title exactly to confirm permanent deletion.',
     'invalid_poster' => 'The poster must be a valid JPG, PNG or WebP image.',
     'poster_store_failed' => 'Could not save the poster. Please try again.',
+    'device_required' => 'Could not verify your browser. Reopen the link and allow cookies, then try again.',
+    'device_used' => 'This browser has already registered someone for this event and cannot register another person.',
 ];
