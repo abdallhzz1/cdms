@@ -13,7 +13,6 @@ use App\Traits\ScopesByDepartmentAndLevel;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Validation\ValidationException;
 
 class ClinicalStudentFeedbackController extends Controller
 {
@@ -135,36 +134,19 @@ class ClinicalStudentFeedbackController extends Controller
     {
         $data = $request->validate(['window_id' => ['required', 'integer', 'min:1']]);
         $this->window((int) $data['window_id']);
-        $moderator = $request->user()->can('permission', 'clinical_feedback.moderate');
         $rows = $this->visibleAnswers($request)
-            ->whereNotNull($moderator ? 'private_comment' : 'reviewed_comment')->orderBy('id')->paginate(25);
+            ->select('id', 'window_id', 'supervisor_id', 'from_week', 'to_week', 'private_comment')
+            ->whereNotNull('private_comment')->orderBy('supervisor_id')->orderBy('from_week')->orderBy('to_week')->orderBy('id')->paginate(25);
         // No answer bundles, ratings, precise times, student IDs or participation lists.
         $people = Person::whereIn('id', collect($rows->items())->pluck('supervisor_id'))->get()->keyBy('id');
         $items = collect($rows->items())->map(fn ($a) => ['id' => $a->id, 'window_id' => $a->window_id, 'from_week' => $a->from_week, 'to_week' => $a->to_week,
-            'supervisor_ar' => $people->get($a->supervisor_id)?->full_name_ar, 'supervisor_en' => $people->get($a->supervisor_id)?->full_name_en, 'text' => Crypt::decryptString($moderator ? $a->private_comment : $a->reviewed_comment), 'version' => hash('sha256', ($a->reviewed_comment ?? '').'|'.$a->follow_up), 'reviewed_text' => $a->reviewed_comment ? Crypt::decryptString($a->reviewed_comment) : null, 'follow_up' => $a->follow_up]);
+            'supervisor_key' => hash('sha256', $a->window_id.'|'.$a->supervisor_id),
+            'supervisor_ar' => $people->get($a->supervisor_id)?->full_name_ar, 'supervisor_en' => $people->get($a->supervisor_id)?->full_name_en,
+            'text' => Crypt::decryptString($a->private_comment)]);
         if ($items->isNotEmpty()) {
             $this->service->audit($request->user(), 'clinical_feedback.comments_viewed', (int) $items->first()['window_id'], ['count' => $items->count()]);
         }
 
-        return ApiResponse::success($items, null, ['current_page' => $rows->currentPage(), 'last_page' => $rows->lastPage()]);
-    }
-
-    public function moderate(Request $request, string $answer)
-    {
-        $data = $request->validate(['version' => ['required', 'string', 'size:64'], 'text' => ['nullable', 'string', 'max:2000'], 'follow_up' => ['required', 'in:new,reviewed,resolved']]);
-
-        return DB::transaction(function () use ($request, $answer, $data) {
-            $row = $this->visibleAnswers($request)->where('id', $answer)->lockForUpdate()->first();
-            abort_unless($row, 404);
-            $current = hash('sha256', ($row->reviewed_comment ?? '').'|'.$row->follow_up);
-            if (! hash_equals($current, $data['version'])) {
-                throw ValidationException::withMessages(['version' => [__('clinical_feedback.comment_changed')]]);
-            }
-            $text = filled($data['text'] ?? null) ? Crypt::encryptString(trim($data['text'])) : null;
-            DB::table('clinical_feedback_answers')->where('id', $row->id)->update(['reviewed_comment' => $text, 'follow_up' => $data['follow_up']]);
-            $this->service->audit($request->user(), 'clinical_feedback.comment_moderated', $row->window_id, ['answer_id' => $row->id, 'follow_up' => $data['follow_up']]);
-
-            return ApiResponse::success(['version' => hash('sha256', ($text ?? '').'|'.$data['follow_up'])]);
-        }, 3);
+        return ApiResponse::success($items, null, ['current_page' => $rows->currentPage(), 'last_page' => $rows->lastPage(), 'total' => $rows->total()]);
     }
 }

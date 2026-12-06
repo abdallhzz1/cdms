@@ -25,15 +25,37 @@ questions and remove only the isolated test tables and permissions. Staff test
 routes, UI, grants and controllers are removed. Genuine answers, participations,
 mark releases and grades are retained.
 
+## Original comments are read-only (6 December 2026)
+
+Comments are encrypted at submission and immediately readable as written by
+accounts with clinical_feedback.comments, subject to the existing course/cohort
+scope and self-review exclusions. There is no redaction step or edit/delete
+endpoint. Retry submissions cannot overwrite a completed student's original
+comment. Older redacted copies remain in storage for history but are not returned
+or substituted for the original.
+
+Migration 2026_12_06_150000_retire_clinical_feedback_redaction retires the old
+moderation permission. It preserves prior role/direct read access and scopes
+without overwriting existing comment grants or adding unrelated readers. No
+answer text or grade changes. Seeders and the permission matrix no longer expose
+moderation. Run the migration before deploying the rebuilt frontend.
+
+The staff workspace combines its period, cohort, course and tabs in one compact
+panel. Results support supervisor-name search and collapsible weekly detail.
+Question counts are shown only when the denominator differs from the response
+count. Comments on the current page are grouped by a stable supervisor key, with
+plain-text originals and week labels. Comment pagination is shown only when
+needed; access/publication controls live under the settings tab.
+
 ## Enabling a course
 
-The clinical director initially has configuration, publication, summary, comment and moderation permissions. Dean/Vice Dean have summary and redacted-comment access. Quality has summary, redacted-comment and moderation access. Technical administrators receive no automatic feedback access. The administrator can change these grants under **Clinical Student Feedback** in the permission matrix, including individual permissions through the existing user tools. Permission revocation is enforced on every API request.
+The clinical director initially has configuration, publication, summary and comment permissions. Dean/Vice Dean and Quality have summary and original-comment access. Technical administrators receive no automatic feedback access. The administrator can change these grants under **Clinical Student Feedback** in the permission matrix, including individual permissions through the existing user tools. Permission revocation is enforced on every API request.
 
 1. Open the staff workspace, select **Clinical period → Cohort → Course** in the separate dependent selectors, then **Access and publication**. The period label includes the academic year; courses and cohorts from other periods are excluded.
 2. Enable that rotation from the desired assessment week. Every rotation starts disabled; the migration enables none. Previously configured rotations remain in the staff selector for historical review even after unpublication.
 3. Publish a selected week range (the remaining full rotation is selected initially). Publication records standing authorization for those weeks, including weeks with no grade yet. An owned week is shown as **Not yet assessed by the supervisor** while its official assessment is missing, draft or returned. Once a valid submitted/approved assessment exists and the week has ended, feedback becomes available automatically. Period-based courses use the period ending in that range. Mini-OSCE and final OSCE are outside this release channel.
 4. Share the student link. No QR, new student account, or password is required.
-5. Authorized reviewers see responses immediately, starting with the first reply; no report release action or period-end wait is required. The active results/comments tab refreshes every five seconds while visible. Original comments require moderation permission; comment readers still receive only explicitly redacted copies.
+5. Authorized reviewers see responses immediately, starting with the first reply; no report release action or period-end wait is required. The active results/comments tab refreshes every five seconds while visible. Authorized comment readers see original notes immediately; no editing or redaction step is available.
 
 ## Student flow
 
@@ -51,7 +73,7 @@ Participation is a separate student/rotation/slot/day ledger. Answers have rando
 
 At the owner's explicit request, reporting is live from the first response, summarized by course window and supervisor, with logical assessment slots nested as weekly details. Each numeric average uses all available numerical ratings for that question; “Unable to assess” values remain null, are excluded from the denominator, and never count as zero. A wholly unrated question displays a dash. Subsequent responses update the same summary rather than creating one card per response. Legacy batched and previously waiting answers are both included, without backfill or duplicate counting. There are no participant-name lists, exact reply times, per-student drill-downs, exports or delete endpoints. Immediate small-count reporting permits timing/group-context inferences that the earlier five-person frozen batches reduced; the UI must not promise threshold-based anonymity.
 
-Reviewers cannot access results/comments about their own linked person, even if they hold multiple administrative roles. Course/department and RTA cohort scope also apply. Moderators can read originals immediately, remove identifying details, and explicitly save a redacted copy for comment readers. Empty redacted copies stay hidden. Concurrent moderation is protected by a version fingerprint so stale edits cannot overwrite a newer redaction. Originals remain encrypted; audit entries record the action and status, never comment contents. Text renders as plain React text, never HTML. Urgent concerns use the department's separate direct channel.
+Reviewers cannot access results/comments about their own linked person, even if they hold multiple administrative roles. Course/department and RTA cohort scope also apply. All authorized comment readers see the original note as written. Notes cannot be edited, redacted or deleted through the application. Originals remain encrypted; read audits record the action and count, never comment contents. Text renders as plain React text, never HTML. Urgent concerns use the department's separate direct channel.
 
 Published mark/participation history prevents directory force deletion of that student; schedule deletion also refuses to erase feedback history even when no mark has been entered. Empty configuration windows cascade with an otherwise deletable schedule; changing their status is supported. Ephemeral authentication records cascade on deletion of an otherwise deletable student. Disabling a window hides its student portal records without rewriting academic data or feedback. Historical records remain retained; rollback of the migration is deliberately blocked to avoid dropping confidential academic evidence.
 
@@ -63,4 +85,4 @@ Run the additive migrations before deploying the compiled frontend. `2026_11_26_
 
 Live reporting requires no release/backfill command. The added questions and staff-test retirement require the 6 December 2026 migration described above. Legacy batch records remain retained for history and deletion protection; the old release endpoint is an authorized, scoped compatibility no-op returning `automatic: true`.
 
-Feature tests cover authentication, real encrypted cookie round trips without Sanctum domain assumptions, revocation/expiry, shared-network limits, cross-student keys, CSRF origin/port restrictions, duplicate requests, grade gating, corrections, historical/future marks, bulk publication query growth, period-based marks, encrypted identity-free answer schema, immediate single responses during an ongoing period, stable live summaries, null rating denominators, legacy/waiting answers, self-review denial, scope, raw/redacted permissions, safe deletion and credential cleanup. UI tests cover required short answers, optional text/remembering, retries preserving answers, keeping the selected week after submission, single-response display and polling, removal of batch controls, and restricted reviewer controls. These are local automated and synthetic browser checks, not a claim of a production penetration test or a production load benchmark.
+Feature tests cover authentication, real encrypted cookie round trips without Sanctum domain assumptions, revocation/expiry, shared-network limits, cross-student keys, CSRF origin/port restrictions, duplicate requests, grade gating, corrections, historical/future marks, bulk publication query growth, period-based marks, encrypted identity-free answer schema, immediate single responses during an ongoing period, stable live summaries, null rating denominators, legacy/waiting answers, self-review denial, scope, immutable original comments, permission retirement, safe deletion and credential cleanup. UI tests cover required short answers, optional text/remembering, retries preserving answers, keeping the selected week after submission, single-response display and polling, removal of batch controls, and read-only comment groups. These are local automated and synthetic browser checks, not a claim of a production penetration test or a production load benchmark.

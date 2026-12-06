@@ -61,40 +61,52 @@ describe('clinical feedback review permissions', () => {
     expect(screen.getByText('4.5 / 5')).toHaveAttribute('dir', 'ltr');
   });
 
-  it('shows a comment reader only redacted comments, without moderation or publication controls', async () => {
+  it('shows original comments grouped by supervisor without editing or publication controls', async () => {
     localStorage.setItem('cdms.locale', 'en');
     vi.spyOn(window, 'fetch').mockImplementation(async input => {
       const url = String(input);
-      if (url.includes('/auth/me')) return response({ id: 1, name: 'Reader', roles: ['ADMIN_ASSISTANT'], permissions: [{ code: 'clinical_feedback.comments', scope: 'global' }] });
-      if (url.includes('/options')) return response({ rotations: [rotation], student_url: '/portal/clinical-assessments', minimum_responses: 1 });
-      if (url.includes('/comments?')) return response([{ id: 'comment-1', version: 'v'.repeat(64), window_id: 9, from_week: 1, to_week: 1, text: 'Safe redacted text', private_comment: 'MUST NEVER RENDER', reviewed_text: 'Safe redacted text', follow_up: 'reviewed', supervisor_en: 'Dr Clinical' }], { current_page: 1, last_page: 1 });
+      if (url.includes('/auth/me')) return response({ id: 1, name: 'Reader', roles: ['ADMIN_ASSISTANT'], permissions: [{ code: 'clinical_feedback.comments', scope: 'global' }, { code: 'clinical_feedback.moderate', scope: 'global' }] });
+      if (url.includes('/options')) return response({ rotations: [rotation], minimum_responses: 1 });
+      if (url.includes('/comments?')) return response([
+        { id: 'comment-1', supervisor_key: 'doctor-1', window_id: 9, from_week: 1, to_week: 1, text: 'Original student note', reviewed_text: 'MUST NOT REPLACE THE ORIGINAL', supervisor_en: 'Dr Clinical' },
+        { id: 'comment-2', supervisor_key: 'doctor-1', window_id: 9, from_week: 2, to_week: 2, text: 'Another original note', supervisor_en: 'Dr Clinical' },
+      ], { current_page: 1, last_page: 1 });
       throw new Error(url);
     });
     renderWithProviders(<ClinicalStudentFeedbackPage />);
-    expect(await screen.findByText('Safe redacted text')).toBeVisible();
-    expect(screen.queryByText('MUST NEVER RENDER')).not.toBeInTheDocument();
+    expect(await screen.findByText('Original student note')).toBeVisible();
+    expect(screen.getByText('Another original note')).toBeVisible();
+    expect(screen.queryByText('MUST NOT REPLACE THE ORIGINAL')).not.toBeInTheDocument();
+    expect(screen.getAllByRole('heading', { name: 'Dr Clinical' })).toHaveLength(1);
+    expect(screen.getAllByRole('article')).toHaveLength(1);
     expect(screen.queryByRole('textbox')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Save|Edit/ })).not.toBeInTheDocument();
     expect(screen.queryByRole('tab', { name: 'Access and publication' })).not.toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Publish selected weeks' })).not.toBeInTheDocument();
+    expect(screen.getByText('Comments are shown as submitted and cannot be edited.')).toBeVisible();
+    expect(screen.queryByRole('navigation', { name: 'Comment pages' })).not.toBeInTheDocument();
   });
 
-  it('provides an explicit redaction step to authorized moderators without adding identity or grade fields', async () => {
-    localStorage.setItem('cdms.locale', 'en'); document.cookie = 'XSRF-TOKEN=test';
-    const bodies: unknown[] = [];
-    vi.spyOn(window, 'fetch').mockImplementation(async (input, init) => {
+  it('finds supervisors within the current results without mixing response summaries', async () => {
+    localStorage.setItem('cdms.locale', 'en');
+    vi.spyOn(window, 'fetch').mockImplementation(async input => {
       const url = String(input);
-      if (url.includes('/auth/me')) return response({ id: 2, name: 'Moderator', roles: ['QUALITY'], permissions: [{ code: 'clinical_feedback.moderate', scope: 'global' }] });
-      if (url.includes('/options')) return response({ rotations: [rotation], student_url: '/portal/clinical-assessments', minimum_responses: 1 });
-      if (url.includes('/comments?')) return response([{ id: 'comment-1', version: 'v'.repeat(64), window_id: 9, from_week: 1, to_week: 1, text: 'Original text', reviewed_text: null, follow_up: 'new' }], { current_page: 1, last_page: 1 });
-      if (url.endsWith('/comments/comment-1')) { bodies.push(JSON.parse(String(init?.body))); return response({ version: 'n'.repeat(64) }); }
+      if (url.includes('/auth/me')) return response({ id: 1, name: 'Reader', roles: ['QUALITY'], permissions: [{ code: 'clinical_feedback.view', scope: 'global' }] });
+      if (url.includes('/options')) return response({ rotations: [rotation], minimum_responses: 1 });
+      if (url.includes('/reports?')) return response([
+        { id: 'a', supervisor_en: 'Dr Alpha', supervisor_ar: 'أحمد', from_week: 1, to_week: 1, responses: 2, experience: 4, supervision: 4 },
+        { id: 'b', supervisor_en: 'Dr Beta', supervisor_ar: 'خالد', from_week: 1, to_week: 1, responses: 1, experience: 3, supervision: 3 },
+      ]);
       throw new Error(url);
     });
     renderWithProviders(<ClinicalStudentFeedbackPage />);
-    const field = await screen.findByRole('textbox', { name: /Redacted reviewer copy/ });
-    await userEvent.clear(field); await userEvent.type(field, 'Safe copy');
-    await userEvent.click(screen.getByRole('button', { name: 'Save redacted copy' }));
-    expect(await screen.findByText('Saved.')).toBeVisible();
-    expect(bodies).toEqual([{ version: 'v'.repeat(64), text: 'Safe copy', follow_up: 'new' }]);
+    const search = await screen.findByRole('searchbox', { name: 'Find a supervisor' });
+    await userEvent.type(search, 'beta');
+    expect(screen.getByRole('heading', { name: 'Dr Beta' })).toBeVisible();
+    expect(screen.queryByRole('heading', { name: 'Dr Alpha' })).not.toBeInTheDocument();
+    await userEvent.clear(search); await userEvent.type(search, 'أحمد');
+    expect(screen.getByRole('heading', { name: 'Dr Alpha' })).toBeVisible();
+    await userEvent.type(search, ' missing');
+    expect(screen.getByText('No supervisor matches your search.')).toBeVisible();
   });
 
   it('filters separate period, cohort and course selectors and resets dependent selections', async () => {
@@ -160,7 +172,7 @@ describe('clinical feedback review permissions', () => {
     renderWithProviders(<ClinicalStudentFeedbackPage />);
     expect(await screen.findByText('Responses: 1')).toBeVisible();
     expect(screen.getByText('4 / 5')).toHaveAttribute('dir', 'ltr');
-    expect(screen.getByText(/Responses are available as soon as they are submitted/)).toBeVisible();
+    expect(screen.getByText(/Replies appear immediately/)).toBeVisible();
     expect(await screen.findByText('Responses: 2', {}, { timeout: 6500 })).toBeVisible();
     expect(screen.getByText('3 / 5')).toBeVisible();
     expect(screen.getAllByRole('article')).toHaveLength(1);

@@ -112,7 +112,6 @@ class PermissionSeeder extends Seeder
             ['code' => 'student_events.delete', 'module' => 'StudentEvents', 'action' => 'delete', 'description_key' => 'permissions.student_events_delete.description'],
             ['code' => 'clinical_feedback.view', 'module' => 'Clinical Student Feedback', 'action' => 'VIEW', 'description_key' => 'permissions.clinical_feedback_view.description'],
             ['code' => 'clinical_feedback.comments', 'module' => 'Clinical Student Feedback', 'action' => 'COMMENTS', 'description_key' => 'permissions.clinical_feedback_comments.description'],
-            ['code' => 'clinical_feedback.moderate', 'module' => 'Clinical Student Feedback', 'action' => 'MODERATE', 'description_key' => 'permissions.clinical_feedback_moderate.description'],
             ['code' => 'clinical_feedback.manage', 'module' => 'Clinical Student Feedback', 'action' => 'MANAGE', 'description_key' => 'permissions.clinical_feedback_manage.description'],
             ['code' => 'clinical_feedback.publish_marks', 'module' => 'Clinical Student Feedback', 'action' => 'PUBLISH_MARKS', 'description_key' => 'permissions.clinical_feedback_publish_marks.description'],
             ['code' => 'clinical_field_monitoring.view', 'module' => 'Clinical Field Monitoring', 'action' => 'VIEW', 'description_key' => 'permissions.clinical_field_monitoring_view.description'],

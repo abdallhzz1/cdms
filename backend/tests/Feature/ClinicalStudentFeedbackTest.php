@@ -54,7 +54,7 @@ class ClinicalStudentFeedbackTest extends TestCase
         $this->withCredentials();
         $this->withHeaders(['Origin' => 'http://localhost', 'X-Requested-With' => 'XMLHttpRequest']);
         $this->seed([PermissionSeeder::class, RoleSeeder::class]);
-        $this->director = $this->actor(['view', 'comments', 'moderate', 'manage', 'publish_marks']);
+        $this->director = $this->actor(['view', 'comments', 'manage', 'publish_marks']);
         $year = AcademicYear::factory()->create(['is_current' => true, 'start_date' => '2026-08-01', 'end_date' => '2027-07-31']);
         $course = Course::factory()->create(['academic_level' => 'fourth']);
         CourseAssessmentComponent::updateOrCreate(['course_id' => $course->id, 'code' => 'clinical'], ['name' => 'Clinical', 'max_score' => 20, 'weight' => 20, 'assessment_frequency' => 'weekly']);
@@ -312,7 +312,7 @@ class ClinicalStudentFeedbackTest extends TestCase
         $reportId = $report->json('data.0.id');
         $this->assertEqualsCanonicalizing(['id', 'window_id', 'from_week', 'to_week', 'responses', 'supervisor_ar', 'supervisor_en', 'experience', 'supervision', 'attendance', 'respect', 'rating_counts', 'weeks'], array_keys($report->json('data.0')));
         $comments = $this->getJson('/api/v1/clinical-student-feedback/comments?window_id='.$this->window->id)->assertOk()->assertJsonCount(1, 'data')->assertJsonPath('data.0.text', 'First immediate response');
-        $this->assertSame(['id', 'window_id', 'from_week', 'to_week', 'supervisor_ar', 'supervisor_en', 'text', 'version', 'reviewed_text', 'follow_up'], array_keys($comments->json('data.0')));
+        $this->assertSame(['id', 'window_id', 'from_week', 'to_week', 'supervisor_key', 'supervisor_ar', 'supervisor_en', 'text'], array_keys($comments->json('data.0')));
         $second = $this->pupil();
         $service->publishMarks($this->window, $this->director, 1, 12);
         $service->participate($second, $this->key($second), 2, 0, 'Second immediate response');
@@ -323,22 +323,24 @@ class ClinicalStudentFeedbackTest extends TestCase
         $this->assertDatabaseCount('clinical_feedback_batches', 0);
     }
 
-    public function test_reviewer_cannot_read_their_own_feedback_even_with_all_permissions_and_other_readers_only_get_redacted_comments(): void
+    public function test_comments_are_visible_as_written_and_no_actor_can_edit_or_delete_them(): void
     {
-        $this->participate($this->pupil(), 'Identifying original');
+        $this->participate($this->pupil(), 'Original student note');
+        $answer = DB::table('clinical_feedback_answers')->first();
+        DB::table('clinical_feedback_answers')->where('id', $answer->id)->update(['reviewed_comment' => Crypt::encryptString('Old edited copy'), 'follow_up' => 'reviewed']);
+        $before = DB::table('clinical_feedback_answers')->get()->toJson();
         $reader = $this->actor(['view', 'comments'], 'ADMIN_ASSISTANT');
-        $this->actingAs($reader)->getJson('/api/v1/clinical-student-feedback/comments?window_id='.$this->window->id)->assertOk()->assertJsonCount(0, 'data');
-        $this->actingAs($this->director);
-        $rows = $this->getJson('/api/v1/clinical-student-feedback/comments?window_id='.$this->window->id)->assertOk()->json('data');
-        $this->putJson('/api/v1/clinical-student-feedback/comments/'.$rows[0]['id'], ['version' => $rows[0]['version'], 'text' => 'Redacted copy', 'follow_up' => 'reviewed'])->assertOk();
-        $this->putJson('/api/v1/clinical-student-feedback/comments/'.$rows[0]['id'], ['version' => $rows[0]['version'], 'text' => 'Stale overwrite', 'follow_up' => 'resolved'])->assertUnprocessable();
-        $result = $this->actingAs($reader)->getJson('/api/v1/clinical-student-feedback/comments?window_id='.$this->window->id)->assertOk()->assertJsonCount(1, 'data')->assertJsonPath('data.0.text', 'Redacted copy');
-        $this->assertStringNotContainsString('Identifying original', $result->getContent());
-        $this->putJson('/api/v1/clinical-student-feedback/comments/'.$rows[0]['id'], ['version' => $rows[0]['version'], 'text' => 'Overwrite', 'follow_up' => 'reviewed'])->assertForbidden();
+        foreach ([$reader, $this->director] as $actor) {
+            $this->actingAs($actor)->getJson('/api/v1/clinical-student-feedback/comments?window_id='.$this->window->id)->assertOk()
+                ->assertJsonCount(1, 'data')->assertJsonPath('data.0.text', 'Original student note')->assertJsonMissingPath('data.0.reviewed_text')->assertJsonMissingPath('data.0.version');
+            foreach (['PUT', 'PATCH', 'DELETE'] as $method) {
+                $this->json($method, '/api/v1/clinical-student-feedback/comments/'.$answer->id, ['text' => 'Overwrite'])->assertNotFound();
+            }
+        }
+        $this->assertSame($before, DB::table('clinical_feedback_answers')->get()->toJson());
         $this->supervisor->update(['user_id' => $this->director->id]);
         $this->actingAs($this->director)->getJson('/api/v1/clinical-student-feedback/reports?window_id='.$this->window->id)->assertOk()->assertJsonCount(0, 'data');
         $this->getJson('/api/v1/clinical-student-feedback/comments?window_id='.$this->window->id)->assertOk()->assertJsonCount(0, 'data');
-        $this->putJson('/api/v1/clinical-student-feedback/comments/'.$rows[0]['id'], ['version' => $rows[0]['version'], 'text' => 'Own', 'follow_up' => 'resolved'])->assertNotFound();
     }
 
     public function test_permissions_scope_and_same_origin_header_are_enforced(): void
@@ -613,5 +615,29 @@ class ClinicalStudentFeedbackTest extends TestCase
         foreach (['test-students', 'test-runs', 'test-runs/'.$run.'/identity'] as $path) $this->getJson('/api/v1/clinical-student-feedback/'.$path)->assertNotFound();
         foreach (['test-runs', 'test-runs/'.$run.'/marks', 'test-runs/'.$run.'/participate'] as $path) $this->postJson('/api/v1/clinical-student-feedback/'.$path)->assertNotFound();
         $this->deleteJson('/api/v1/clinical-student-feedback/test-runs/'.$run)->assertNotFound();
+    }
+
+    public function test_retiring_redaction_preserves_read_grants_scopes_and_notes_without_broadening_other_access(): void
+    {
+        $this->participate($this->pupil(), 'Retain this exact original');
+        $before = DB::table('clinical_feedback_answers')->get()->toJson();
+        $legacy = Permission::create(['code' => 'clinical_feedback.moderate', 'module' => 'Clinical Student Feedback', 'action' => 'MODERATE', 'description_key' => 'legacy']);
+        $read = Permission::where('code', 'clinical_feedback.comments')->firstOrFail();
+        $role = Role::create(['code' => 'OLD_FEEDBACK_REVIEWER', 'name_key' => 'old']);
+        $role->permissions()->attach($legacy, ['scope_type' => 'department']);
+        $user = User::factory()->create();
+        $user->directPermissions()->attach($legacy, ['granted_by' => $this->director->id]);
+        $existing = Role::create(['code' => 'EXISTING_FEEDBACK_READER', 'name_key' => 'existing']);
+        $existing->permissions()->attach($read, ['scope_type' => 'department']);
+        $existing->permissions()->attach($legacy, ['scope_type' => 'global']);
+        $other = Role::create(['code' => 'UNRELATED_FEEDBACK_ROLE', 'name_key' => 'other']);
+        $migration = require database_path('migrations/2026_12_06_150000_retire_clinical_feedback_redaction.php');
+        $migration->up(); $migration->up();
+        $this->assertDatabaseMissing('permissions', ['code' => 'clinical_feedback.moderate']);
+        $this->assertDatabaseHas('role_permissions', ['role_id' => $role->id, 'permission_id' => $read->id, 'scope_type' => 'department']);
+        $this->assertDatabaseHas('role_permissions', ['role_id' => $existing->id, 'permission_id' => $read->id, 'scope_type' => 'department']);
+        $this->assertDatabaseHas('user_permission_grants', ['user_id' => $user->id, 'permission_id' => $read->id, 'granted_by' => $this->director->id]);
+        $this->assertDatabaseMissing('role_permissions', ['role_id' => $other->id, 'permission_id' => $read->id]);
+        $this->assertSame($before, DB::table('clinical_feedback_answers')->get()->toJson());
     }
 }

@@ -501,13 +501,12 @@ Route::prefix('v1')->name('api.v1.')->group(function () {
         Route::delete('operational-tasks/{operationalTask}', [OperationalTaskController::class, 'destroy'])->middleware('permission:tasks.manage');
         Route::prefix('clinical-student-feedback')->middleware(\App\Http\Middleware\ClinicalPortalPrivacy::class)->group(function () {
             $controller = \App\Http\Controllers\Api\V1\ClinicalStudentFeedbackController::class;
-            Route::get('options', [$controller, 'options'])->middleware('permission.any:clinical_feedback.view,clinical_feedback.comments,clinical_feedback.moderate,clinical_feedback.manage,clinical_feedback.publish_marks');
+            Route::get('options', [$controller, 'options'])->middleware('permission.any:clinical_feedback.view,clinical_feedback.comments,clinical_feedback.manage,clinical_feedback.publish_marks');
             Route::put('rotations/{rotation}', [$controller, 'configure'])->middleware('permission:clinical_feedback.manage');
             Route::post('windows/{window}/marks', [$controller, 'publishMarks'])->middleware('permission:clinical_feedback.publish_marks');
             Route::post('windows/{window}/reports', [$controller, 'publishReports'])->middleware('permission:clinical_feedback.manage');
             Route::get('reports', [$controller, 'reports'])->middleware('permission:clinical_feedback.view');
-            Route::get('comments', [$controller, 'comments'])->middleware('permission.any:clinical_feedback.comments,clinical_feedback.moderate');
-            Route::put('comments/{answer}', [$controller, 'moderate'])->whereUuid('answer')->middleware('permission:clinical_feedback.moderate');
+            Route::get('comments', [$controller, 'comments'])->middleware('permission:clinical_feedback.comments');
         });
 
         Route::get('quality-surveys', [QualitySurveyController::class, 'index'])->middleware('permission:quality.view');

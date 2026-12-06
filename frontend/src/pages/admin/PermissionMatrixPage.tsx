@@ -102,8 +102,7 @@ const MODULES: Record<string, { label: LocalizedLabel; icon: Icon }> = {
 
 const PERMISSION_LABELS: Record<string, string> = {
   'clinical_feedback.view': 'عرض نتائج التغذية الراجعة المجمعة للطلبة',
-  'clinical_feedback.comments': 'قراءة ملاحظات الطلبة بعد تنقيحها',
-  'clinical_feedback.moderate': 'مراجعة الملاحظات السرية وتنقيح الهوية وتوثيق المتابعة',
+  'clinical_feedback.comments': 'قراءة ملاحظات الطلبة كما وردت',
   'clinical_feedback.manage': 'تفعيل بوابة التقييمات وإدارة إتاحتها',
   'clinical_feedback.publish_marks': 'نشر التقييمات السريرية الرسمية للطلبة',
   'clinical_supervisors.view': 'عرض المستشفيات وبروفايلات المشرفين',
@@ -247,8 +246,7 @@ function moduleInfo(module: string) {
 function humanizePermission(permission: Permission) {
   const supervisorLabels: Record<string, string> = {
     'clinical_feedback.view': 'View aggregate student feedback',
-    'clinical_feedback.comments': 'Read redacted student comments',
-    'clinical_feedback.moderate': 'Review confidential comments, redact identity and follow up',
+    'clinical_feedback.comments': 'Read student comments as submitted',
     'clinical_feedback.manage': 'Configure student portal access',
     'clinical_feedback.publish_marks': 'Publish official clinical assessment marks to students',
     'clinical_supervisors.view': 'View hospitals and supervisor profiles',
