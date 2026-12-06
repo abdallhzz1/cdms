@@ -15,7 +15,7 @@ it('shows student and guest details in one simple register and prepares a fixed 
   localStorage.setItem('cdms.locale', 'en');
   const event = { id: 18, public_id: '123e4567-e89b-42d3-a456-426614174000', type: 'lecture', title_ar: 'لقاء مفتوح', title_en: 'Open event',
     location_ar: 'الكلية', location_en: 'Faculty', starts_at: '2026-12-06T10:00:00Z', ends_at: '2026-12-06T12:00:00Z', eligible_levels: [],
-    status: 'published', attendance_mode: 'simple', check_in_enabled: false, attendance_count: 2, presenters: [], poster_url: null };
+    status: 'published', attendance_mode: 'simple', check_in_enabled: false, attendance_count: 3, presenters: [], poster_url: null };
   vi.spyOn(window, 'fetch').mockImplementation(async input => {
     const path = String(input);
     if (path.includes('/auth/me')) return envelope({ id: 1, roles: ['RTA'], permissions: ['view', 'attendance.manage'].map(code => ({ code: 'student_events.' + code, scope: 'global' })) });
@@ -23,7 +23,8 @@ it('shows student and guest details in one simple register and prepares a fixed 
     if (path.includes('/18/attendance')) return envelope({ data: [
       { id: 1, student: null, attendee_type: 'student', attendee_name: 'Self-reported student', university_number: '22001234', source: 'static_qr', checked_in_at: event.starts_at },
       { id: 2, student: null, attendee_type: 'guest', attendee_name: 'External guest', phone: '+970599123456', workplace: 'External Hospital', source: 'static_qr', checked_in_at: event.starts_at },
-    ], current_page: 1, last_page: 1, total: 2 });
+      { id: 3, student: null, attendee_type: 'staff', attendee_name: 'University employee', phone: '+970569123456', workplace: 'Faculty of Medicine', source: 'static_qr', checked_in_at: event.starts_at },
+    ], current_page: 1, last_page: 1, total: 3 });
     if (path.includes('/student-events?')) return envelope({ data: [event], current_page: 1, last_page: 1, total: 1 });
     throw new Error(path);
   });
@@ -34,6 +35,10 @@ it('shows student and guest details in one simple register and prepares a fixed 
   expect(screen.getByText('External guest')).toBeVisible();
   expect(screen.getByText('+970599123456')).toBeVisible();
   expect(screen.getByText(/External Hospital/)).toBeVisible();
+  expect(screen.getByText('University employee')).toBeVisible();
+  expect(screen.getByText('University staff')).toBeVisible();
+  expect(screen.getByText('+970569123456')).toBeVisible();
+  expect(screen.getByText('Faculty or department: Faculty of Medicine')).toBeVisible();
   expect(screen.queryByRole('button', { name: 'Add attendance' })).not.toBeInTheDocument();
   await userEvent.click(screen.getAllByRole('button', { name: 'Check-in QR' }).at(-1)!);
   expect(await screen.findByAltText('Fixed check-in QR code')).toBeVisible();

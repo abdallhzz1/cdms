@@ -30,7 +30,7 @@ it('records only a student name and number without asking for an account or veri
   expect(calls.some(path => /otp|identity/.test(path))).toBe(false);
 });
 
-it('lets guests omit their workplace, preserves inputs after failure, and does not send the hidden student number', async () => {
+it.each(['guest', 'staff'] as const)('lets %s omit their workplace, preserves inputs after failure, and does not send the hidden student number', async type => {
   localStorage.setItem('cdms.locale', 'en'); document.cookie = 'XSRF-TOKEN=test';
   let fail = true; const bodies: unknown[] = [];
   vi.spyOn(window, 'fetch').mockImplementation(async (input, init) => {
@@ -40,16 +40,17 @@ it('lets guests omit their workplace, preserves inputs after failure, and does n
   });
   renderPage(); await screen.findByRole('textbox', { name: 'Full name' });
   await userEvent.type(screen.getByRole('textbox', { name: 'University number' }), '22000001');
-  await userEvent.click(screen.getByRole('button', { name: 'Guest' }));
+  await userEvent.click(screen.getByRole('button', { name: type === 'staff' ? 'University staff' : 'Guest' }));
   await userEvent.type(screen.getByRole('textbox', { name: 'Full name' }), 'Guest Name');
   await userEvent.type(screen.getByRole('textbox', { name: 'Phone number' }), '0599123456');
   await userEvent.click(screen.getByRole('button', { name: 'Check in' }));
   expect(await screen.findByRole('alert')).toHaveTextContent('Please retry');
   expect(screen.getByRole('textbox', { name: 'Full name' })).toHaveValue('Guest Name');
   expect(screen.getByRole('textbox', { name: 'Phone number' })).toHaveValue('0599123456');
+  expect(screen.getByRole('textbox', { name: type === 'staff' ? 'Faculty or department (optional)' : 'Workplace (optional)' })).not.toBeRequired();
   fail = false; await userEvent.click(screen.getByRole('button', { name: 'Check in' }));
   expect(await screen.findByText('You are already checked in')).toBeVisible();
-  expect(bodies).toEqual(Array(2).fill({ attendee_type: 'guest', name: 'Guest Name', phone: '0599123456', workplace: null }));
+  expect(bodies).toEqual(Array(2).fill({ attendee_type: type, name: 'Guest Name', phone: '0599123456', workplace: null }));
 });
 
 it('does not expose a form while check-in is closed', async () => {

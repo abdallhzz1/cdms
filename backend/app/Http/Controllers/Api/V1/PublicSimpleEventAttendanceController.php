@@ -43,10 +43,10 @@ class PublicSimpleEventAttendanceController extends Controller
             'phone' => is_string($request->input('phone')) ? self::phone($request->input('phone')) : $request->input('phone'),
         ]);
         $data = $request->validate([
-            'attendee_type' => ['required', Rule::in(['student', 'guest'])],
+            'attendee_type' => ['required', Rule::in(['student', 'guest', 'staff'])],
             'name' => ['required', 'string', 'min:2', 'max:150'],
-            'university_number' => ['required_if:attendee_type,student', 'prohibited_if:attendee_type,guest', 'nullable', 'string', 'regex:/^[0-9]{4,20}$/'],
-            'phone' => ['required_if:attendee_type,guest', 'prohibited_if:attendee_type,student', 'nullable', 'string', 'regex:/^\+?[0-9]{7,15}$/'],
+            'university_number' => ['required_if:attendee_type,student', 'prohibited_if:attendee_type,guest,staff', 'nullable', 'string', 'regex:/^[0-9]{4,20}$/'],
+            'phone' => ['required_if:attendee_type,guest,staff', 'prohibited_if:attendee_type,student', 'nullable', 'string', 'regex:/^\+?[0-9]{7,15}$/'],
             'workplace' => ['prohibited_if:attendee_type,student', 'nullable', 'string', 'max:255'],
         ]);
         $already = DB::transaction(function () use ($event, $data) {

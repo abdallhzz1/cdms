@@ -95,6 +95,27 @@ class SimpleEventAttendanceTest extends TestCase
         $this->assertDatabaseCount('student_event_attendances', 0);
     }
 
+    public function test_university_staff_can_check_in_without_an_account_and_phone_retries_preserve_the_original_type(): void
+    {
+        $staff = ['attendee_type' => 'staff', 'name' => 'موظف الجامعة', 'phone' => '٠٥٦٩ ١٢٣ ٤٥٦', 'workplace' => 'كلية الطب'];
+        $this->postJson($this->path(), $staff)->assertOk()->assertJsonPath('data.already_recorded', false);
+        $row = StudentEventAttendance::firstOrFail();
+        $this->assertSame('staff', $row->attendee_type);
+        $this->assertSame('+970569123456', $row->phone);
+        $this->assertSame('كلية الطب', $row->workplace);
+        $this->assertNull($row->university_number); $this->assertNull($row->student_id);
+        $this->postJson($this->path(), [...$staff, 'attendee_type' => 'guest', 'name' => 'Changed name', 'phone' => '+970569123456'])
+            ->assertOk()->assertJsonPath('data.already_recorded', true);
+        $this->assertSame($row->toArray(), $row->fresh()->toArray());
+        $this->postJson($this->path(), ['attendee_type' => 'staff', 'name' => 'Another employee', 'phone' => '0599888777'])->assertOk();
+        $this->assertDatabaseHas('student_event_attendances', ['attendee_type' => 'staff', 'attendee_name' => 'Another employee', 'workplace' => null]);
+        $this->postJson($this->path(), ['attendee_type' => 'staff', 'name' => 'Missing phone'])->assertUnprocessable()->assertJsonValidationErrors('phone');
+        $this->postJson($this->path(), [...$staff, 'university_number' => '22000001'])->assertUnprocessable()->assertJsonValidationErrors('university_number');
+        $this->assertDatabaseCount('student_event_attendances', 2);
+        $this->actingAs($this->admin)->getJson('/api/v1/student-events/'.$this->event->id.'/attendance')->assertOk()
+            ->assertJsonFragment(['attendee_type' => 'staff', 'attendee_name' => 'موظف الجامعة', 'phone' => '+970569123456', 'workplace' => 'كلية الطب']);
+    }
+
     public function test_printable_url_is_stable_even_while_closed_and_verified_qr_cannot_be_used_for_simple_check_in(): void
     {
         $this->event->update(['check_in_enabled' => false]);
