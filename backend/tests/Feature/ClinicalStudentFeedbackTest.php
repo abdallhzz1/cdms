@@ -310,7 +310,7 @@ class ClinicalStudentFeedbackTest extends TestCase
         $this->actingAs($this->director);
         $report = $this->getJson('/api/v1/clinical-student-feedback/reports?window_id='.$this->window->id)->assertOk()->assertJsonCount(1, 'data')->assertJsonPath('data.0.responses', 1)->assertJsonPath('data.0.experience', 4)->assertJsonPath('data.0.supervision', 5);
         $reportId = $report->json('data.0.id');
-        $this->assertSame(['id', 'window_id', 'from_week', 'to_week', 'responses', 'supervisor_ar', 'supervisor_en', 'experience', 'supervision'], array_keys($report->json('data.0')));
+        $this->assertEqualsCanonicalizing(['id', 'window_id', 'from_week', 'to_week', 'responses', 'supervisor_ar', 'supervisor_en', 'experience', 'supervision', 'attendance', 'respect', 'rating_counts', 'weeks'], array_keys($report->json('data.0')));
         $comments = $this->getJson('/api/v1/clinical-student-feedback/comments?window_id='.$this->window->id)->assertOk()->assertJsonCount(1, 'data')->assertJsonPath('data.0.text', 'First immediate response');
         $this->assertSame(['id', 'window_id', 'from_week', 'to_week', 'supervisor_ar', 'supervisor_en', 'text', 'version', 'reviewed_text', 'follow_up'], array_keys($comments->json('data.0')));
         $second = $this->pupil();
@@ -379,7 +379,7 @@ class ClinicalStudentFeedbackTest extends TestCase
         }
     }
 
-    public function test_different_weeks_remain_separate_reports_even_for_one_student(): void
+    public function test_different_weeks_are_nested_under_one_supervisor_even_for_one_student(): void
     {
         $this->block->update(['to_week' => 5]);
         $student = $this->pupil();
@@ -393,7 +393,7 @@ class ClinicalStudentFeedbackTest extends TestCase
             $service->participate($student, $slot['key'], 5, 5, 'Same student');
         }
         $this->assertDatabaseCount('clinical_feedback_answers', 5);
-        $rows = $this->actingAs($this->director)->getJson('/api/v1/clinical-student-feedback/reports?window_id='.$this->window->id)->assertOk()->assertJsonCount(5, 'data')->json('data');
+        $rows = $this->actingAs($this->director)->getJson('/api/v1/clinical-student-feedback/reports?window_id='.$this->window->id)->assertOk()->assertJsonCount(1, 'data')->assertJsonCount(5, 'data.0.weeks')->json('data.0.weeks');
         $this->assertSame([1, 2, 3, 4, 5], array_column($rows, 'from_week'));
         $this->assertSame([1, 1, 1, 1, 1], array_column($rows, 'responses'));
     }
@@ -549,147 +549,69 @@ class ClinicalStudentFeedbackTest extends TestCase
         $this->assertSame($rows[$rotation->id]['period_key'], $service->forStudent($student)[0]['period_key']);
     }
 
-    public function test_staff_can_test_an_existing_student_and_delete_test_data_without_changing_real_participation_or_grades(): void
+    public function test_new_questions_are_validated_and_unable_to_assess_is_not_zero_or_identifying_data(): void
     {
         $student = $this->pupil();
-        $service = app(ClinicalStudentFeedback::class);
-        $service->publishMarks($this->window, $this->director, 1, 12);
-        $assistant = $this->actor(['test', 'delete_test'], 'ADMIN_ASSISTANT');
-        $this->actingAs($assistant);
-        $this->getJson('/api/v1/clinical-student-feedback/test-students?search='.substr($student->university_number, -4))->assertOk()->assertJsonPath('data.0.id', $student->id);
-        $run = $this->postJson('/api/v1/clinical-student-feedback/test-runs', ['student_id' => $student->id])->assertOk()->json('data.id');
-        $base = '/api/v1/clinical-student-feedback/test-runs/'.$run;
-        $this->getJson($base.'/identity')->assertOk()->assertJsonPath('data.student.university_number', $student->university_number);
-        $this->postJson($base.'/marks')->assertOk()->assertJsonPath('data.is_test', true)->assertJsonPath('data.slots.0.can_participate', true)->assertJsonMissingPath('data.slots.0.mark');
-        $payload = ['key' => $this->key($student), 'experience' => 4, 'supervision' => 5, 'comment' => 'Synthetic staff response'];
-        $this->postJson($base.'/participate', $payload)->assertOk();
-        $this->postJson($base.'/participate', $payload)->assertOk();
-        $mark = $this->postJson($base.'/marks')->assertOk()->assertJsonPath('data.slots.0.mark.score', 8)->assertJsonPath('data.slots.0.test_response.comment', 'Synthetic staff response');
-        $answer = $mark->json('data.slots.0.test_response.id');
-        $this->assertDatabaseCount('clinical_feedback_test_answers', 1);
-        $this->assertDatabaseCount('clinical_feedback_answers', 0);
-        $this->assertDatabaseCount('clinical_feedback_participations', 0);
-        $this->assertDatabaseCount('clinical_portal_sessions', 0);
-        $this->assertStringNotContainsString('Synthetic staff response', DB::table('clinical_feedback_test_answers')->value('private_comment'));
-        $this->assertFalse($service->forStudent($student)[0]['feedback_done']);
-        $this->assertArrayNotHasKey('mark', $service->forStudent($student)[0]);
-        $this->actingAs($this->director)->getJson('/api/v1/clinical-student-feedback/reports?window_id='.$this->window->id)->assertOk()->assertJsonCount(0, 'data');
-        $this->getJson('/api/v1/clinical-student-feedback/comments?window_id='.$this->window->id)->assertOk()->assertJsonCount(0, 'data');
-        $this->actingAs($assistant);
-        $this->getJson('/api/v1/clinical-student-feedback/test-runs')->assertOk()->assertJsonPath('data.runs.0.answers_count', 1);
-        $this->deleteJson($base.'/answers/'.$answer)->assertOk();
-        $this->postJson($base.'/marks')->assertOk()->assertJsonPath('data.slots.0.can_participate', true)->assertJsonMissingPath('data.slots.0.mark');
-        $this->postJson($base.'/participate', $payload)->assertOk();
-        $this->deleteJson($base)->assertOk();
-        $this->assertDatabaseCount('clinical_feedback_test_runs', 0);
-        $this->assertDatabaseCount('clinical_feedback_test_answers', 0);
-        $this->assertDatabaseHas('clinical_assessments', ['student_id' => $student->id, 'score' => 8, 'status' => 'submitted']);
-        $this->actingAs($this->director)->getJson('/api/v1/clinical-student-feedback/reports?window_id='.$this->window->id)->assertOk()->assertJsonCount(0, 'data');
-        $this->assertDatabaseHas('audit_logs', ['user_id' => $assistant->id, 'action' => 'clinical_feedback.test_deleted']);
-    }
-
-    public function test_staff_tests_do_not_expose_or_delete_a_students_real_response(): void
-    {
-        $student = $this->pupil();
-        $this->participate($student, 'Real confidential reply');
-        $realAnswer = DB::table('clinical_feedback_answers')->value('id');
-        $assistant = $this->actor(['test', 'delete_test'], 'ADMIN_ASSISTANT');
-        $this->actingAs($assistant);
-        $run = $this->postJson('/api/v1/clinical-student-feedback/test-runs', ['student_id' => $student->id])->assertOk()->json('data.id');
-        $base = '/api/v1/clinical-student-feedback/test-runs/'.$run;
-        $result = $this->postJson($base.'/marks')->assertOk()->assertJsonPath('data.slots.0.feedback_done', false)->assertJsonPath('data.slots.0.can_participate', true)->assertJsonMissingPath('data.slots.0.mark');
-        $this->assertStringNotContainsString('Real confidential reply', $result->getContent());
-        $this->deleteJson($base.'/answers/'.$realAnswer)->assertNotFound();
-        $this->postJson($base.'/participate', ['key' => $this->key($student), 'experience' => 1, 'supervision' => 1])->assertOk();
-        $this->deleteJson($base)->assertOk();
-        $this->assertDatabaseCount('clinical_feedback_answers', 1);
-        $this->assertDatabaseCount('clinical_feedback_participations', 1);
-        $this->assertTrue(app(ClinicalStudentFeedback::class)->forStudent($student)[0]['feedback_done']);
-    }
-
-    public function test_test_permissions_ownership_expiry_and_student_scope_are_enforced_on_every_endpoint(): void
-    {
-        $student = $this->pupil();
-        $this->participate($student);
-        $assistant = $this->actor(['test'], 'ADMIN_ASSISTANT');
-        $this->actingAs($assistant);
-        $run = $this->postJson('/api/v1/clinical-student-feedback/test-runs', ['student_id' => $student->id])->assertOk()->json('data.id');
-        $base = '/api/v1/clinical-student-feedback/test-runs/'.$run;
-        $this->deleteJson($base)->assertForbidden();
-        $this->postJson('/api/v1/public/clinical-student/marks')->assertUnauthorized();
-        $other = $this->actor(['test', 'delete_test'], 'ADMIN_ASSISTANT');
-        $this->actingAs($other)->postJson($base.'/marks')->assertNotFound();
-        $this->getJson($base.'/identity')->assertNotFound();
-        $this->deleteJson($base)->assertNotFound();
-        $this->getJson('/api/v1/clinical-student-feedback/test-runs')->assertOk()->assertJsonCount(0, 'data.runs');
-        $rta = $this->actor(['test', 'delete_test'], 'RTA');
-        $outside = Student::factory()->create(['academic_level' => 'fifth', 'registration_status' => 'active', 'academic_registration_status' => 'registered']);
-        $this->actingAs($rta)->postJson('/api/v1/clinical-student-feedback/test-runs', ['student_id' => $outside->id])->assertNotFound();
-        $this->actingAs($assistant);
-        $assistant->directPermissions()->detach(Permission::where('code', 'clinical_feedback.test')->value('id'));
-        $this->actingAs($assistant->fresh())->postJson($base.'/marks')->assertForbidden();
-        $assistant->directPermissions()->attach(Permission::whereIn('code', ['clinical_feedback.test', 'clinical_feedback.delete_test'])->pluck('id'));
-        $this->actingAs($assistant->fresh());
-        DB::table('clinical_feedback_test_runs')->where('id', $run)->update(['expires_at' => now()->subMinute()]);
-        $this->postJson($base.'/marks')->assertNotFound();
-        $this->getJson('/api/v1/clinical-student-feedback/test-runs')->assertOk()->assertJsonPath('data.runs.0.is_active', false);
-        $this->deleteJson($base)->assertOk();
-    }
-
-    public function test_staff_test_cannot_accept_feedback_for_unpublished_ungraded_or_foreign_slots(): void
-    {
-        $student = $this->pupil(false);
-        $other = $this->pupil();
-        $assistant = $this->actor(['test', 'delete_test'], 'ADMIN_ASSISTANT');
-        $this->actingAs($assistant);
-        $run = $this->postJson('/api/v1/clinical-student-feedback/test-runs', ['student_id' => $student->id])->assertOk()->json('data.id');
-        $base = '/api/v1/clinical-student-feedback/test-runs/'.$run;
-        $this->postJson($base.'/marks')->assertOk()->assertJsonCount(0, 'data.slots');
         app(ClinicalStudentFeedback::class)->publishMarks($this->window, $this->director, 1, 12);
-        $this->postJson($base.'/marks')->assertOk()->assertJsonPath('data.slots.0.status', 'not_evaluated');
-        $this->postJson($base.'/participate', ['key' => $this->key($student), 'experience' => 5, 'supervision' => 5])->assertNotFound();
-        $this->postJson($base.'/participate', ['key' => $this->key($other), 'experience' => 5, 'supervision' => 5])->assertNotFound();
-        $this->assertDatabaseCount('clinical_feedback_test_answers', 0);
-        $this->assertDatabaseCount('clinical_feedback_participations', 0);
-    }
-
-    public function test_testing_migration_grants_both_controls_to_administrative_assistants_idempotently(): void
-    {
-        $migration = require database_path('migrations/2026_11_26_190000_add_clinical_feedback_testing.php');
-        $migration->up();
-        $migration->up();
-        $assistant = $this->actor([], 'ADMIN_ASSISTANT');
-        $this->actingAs($assistant)->getJson('/api/v1/clinical-student-feedback/test-runs')->assertOk();
-        $student = $this->pupil();
-        $run = $this->postJson('/api/v1/clinical-student-feedback/test-runs', ['student_id' => $student->id])->assertOk()->json('data.id');
-        $this->deleteJson('/api/v1/clinical-student-feedback/test-runs/'.$run)->assertOk();
-        $this->assertSame(2, Role::where('code', 'ADMIN_ASSISTANT')->firstOrFail()->permissions()->whereIn('code', ['clinical_feedback.test', 'clinical_feedback.delete_test'])->count());
-    }
-
-    public function test_forward_restoration_after_cleanup_recreates_only_staff_testing_and_preserves_real_feedback(): void
-    {
-        $student = $this->pupil();
-        $this->participate($student, 'Existing genuine feedback');
-        $cleanup = require database_path('migrations/2026_11_26_200000_remove_clinical_feedback_testing.php');
-        $cleanup->up();
-        $this->assertFalse(Schema::hasTable('clinical_feedback_test_runs'));
-        $restore = require database_path('migrations/2026_11_29_100000_restore_clinical_feedback_testing.php');
-        $restore->up();
-        $restore->up();
-        $this->assertTrue(Schema::hasTable('clinical_feedback_test_runs'));
-        $this->assertTrue(Schema::hasTable('clinical_feedback_test_answers'));
-        $this->assertDatabaseCount('clinical_feedback_test_runs', 0);
-        $assistant = $this->actor([], 'ADMIN_ASSISTANT');
-        $this->actingAs($assistant);
-        $run = $this->postJson('/api/v1/clinical-student-feedback/test-runs', ['student_id' => $student->id])->assertOk()->json('data.id');
-        $base = '/api/v1/clinical-student-feedback/test-runs/'.$run;
-        $this->postJson($base.'/marks')->assertOk()->assertJsonPath('data.slots.0.feedback_done', false)->assertJsonMissingPath('data.slots.0.mark');
-        $this->postJson($base.'/participate', ['key' => $this->key($student), 'experience' => 4, 'supervision' => 5, 'comment' => 'Temporary demonstration'])->assertOk();
-        $this->postJson($base.'/marks')->assertOk()->assertJsonPath('data.slots.0.mark.score', 8);
-        $this->deleteJson($base)->assertOk();
-        $this->assertDatabaseCount('clinical_feedback_test_answers', 0);
+        $this->studentSession($student);
+        $payload = ['key' => $this->key($student), 'questionnaire_version' => 2, 'experience' => 4, 'supervision' => 5];
+        $this->postJson('/api/v1/public/clinical-student/participate', $payload)->assertUnprocessable()->assertJsonValidationErrors(['attendance', 'respect']);
+        foreach ([-1, 6, 1.5, 'bad'] as $invalid) {
+            $this->postJson('/api/v1/public/clinical-student/participate', $payload + ['attendance' => $invalid, 'respect' => 4])->assertUnprocessable();
+        }
+        $this->assertDatabaseCount('clinical_feedback_answers', 0);
+        $payload += ['attendance' => 3, 'respect' => 0];
+        $this->postJson('/api/v1/public/clinical-student/participate', $payload)->assertOk();
+        $this->postJson('/api/v1/public/clinical-student/participate', $payload)->assertOk();
         $this->assertDatabaseCount('clinical_feedback_answers', 1);
+        $answer = (array) DB::table('clinical_feedback_answers')->first();
+        $this->assertSame(3, $answer['attendance']);
+        $this->assertNull($answer['respect']);
+        foreach (['student_id', 'created_at', 'participation_id', 'questionnaire_version'] as $key) $this->assertArrayNotHasKey($key, $answer);
+        $this->postJson('/api/v1/public/clinical-student/marks')->assertOk()->assertJsonPath('data.slots.0.mark.score', 8);
+    }
+
+    public function test_supervisor_summary_weights_actual_ratings_and_keeps_week_details_and_supervisors_separate(): void
+    {
+        $other = Person::factory()->create();
+        foreach ([[1, 1, 1, 2, 5], [2, 5, 5, null, null], [2, 5, 5, 4, 0], [2, 5, 5, 0, 3]] as [$week, $experience, $supervision, $attendance, $respect]) {
+            DB::table('clinical_feedback_answers')->insert(['id' => Str::uuid()->toString(), 'window_id' => $this->window->id, 'supervisor_id' => $this->supervisor->id,
+                'slot_key' => 'weekly:'.$week, 'from_week' => $week, 'to_week' => $week, 'experience' => $experience, 'supervision' => $supervision,
+                'attendance' => $attendance ?: null, 'respect' => $respect ?: null]);
+        }
+        DB::table('clinical_feedback_answers')->insert(['id' => Str::uuid()->toString(), 'window_id' => $this->window->id, 'supervisor_id' => $other->id,
+            'slot_key' => 'weekly:1', 'from_week' => 1, 'to_week' => 1, 'experience' => 2, 'supervision' => 2]);
+        $data = $this->actingAs($this->director)->getJson('/api/v1/clinical-student-feedback/reports?window_id='.$this->window->id)->assertOk()->assertJsonCount(2, 'data')->json('data');
+        $summary = collect($data)->firstWhere('responses', 4);
+        $this->assertEquals(4, $summary['experience']); // (1 + 5 + 5 + 5) / 4, not (1 + 5) / 2.
+        $this->assertEquals(3, $summary['attendance']);
+        $this->assertEquals(4, $summary['respect']);
+        $this->assertSame(['experience' => 4, 'supervision' => 4, 'attendance' => 2, 'respect' => 2], $summary['rating_counts']);
+        $this->assertSame([1, 2], array_column($summary['weeks'], 'from_week'));
+        $this->assertSame([1, 3], array_column($summary['weeks'], 'responses'));
+        $this->assertEquals(4, $summary['weeks'][1]['attendance']);
+        $this->assertNull(collect($data)->firstWhere('responses', 1)['attendance']);
+    }
+
+    public function test_retiring_staff_testing_removes_routes_and_permissions_but_preserves_real_history(): void
+    {
+        $student = $this->pupil();
+        $this->participate($student, 'Genuine feedback stays');
+        $before = DB::table('clinical_feedback_answers')->get()->toJson();
+        $legacy = require database_path('migrations/2026_11_26_190000_add_clinical_feedback_testing.php');
+        $legacy->up();
+        $cleanup = require database_path('migrations/2026_12_06_130000_expand_clinical_feedback_and_retire_testing.php');
+        $cleanup->up(); $cleanup->up();
+        $this->assertFalse(Schema::hasTable('clinical_feedback_test_runs'));
+        $this->assertFalse(Schema::hasTable('clinical_feedback_test_answers'));
+        $this->assertSame(0, Permission::whereIn('code', ['clinical_feedback.test', 'clinical_feedback.delete_test'])->count());
+        $this->assertSame($before, DB::table('clinical_feedback_answers')->get()->toJson());
         $this->assertDatabaseCount('clinical_feedback_participations', 1);
-        $this->assertDatabaseHas('clinical_assessments', ['student_id' => $student->id, 'score' => 8, 'status' => 'submitted']);
+        $this->assertDatabaseCount('clinical_mark_releases', 1);
+        $this->actingAs($this->director);
+        $run = Str::uuid()->toString();
+        foreach (['test-students', 'test-runs', 'test-runs/'.$run.'/identity'] as $path) $this->getJson('/api/v1/clinical-student-feedback/'.$path)->assertNotFound();
+        foreach (['test-runs', 'test-runs/'.$run.'/marks', 'test-runs/'.$run.'/participate'] as $path) $this->postJson('/api/v1/clinical-student-feedback/'.$path)->assertNotFound();
+        $this->deleteJson('/api/v1/clinical-student-feedback/test-runs/'.$run)->assertNotFound();
     }
 }

@@ -103,19 +103,32 @@ class ClinicalStudentFeedbackController extends Controller
     {
         $data = $request->validate(['window_id' => ['required', 'integer', 'min:1']]);
         $this->window((int) $data['window_id']);
-        $groups = $this->visibleAnswers($request)->select('window_id', 'supervisor_id', 'slot_key', 'from_week', 'to_week')
-            ->selectRaw('COUNT(*) as responses, AVG(experience) as experience, AVG(supervision) as supervision')
-            ->groupBy('window_id', 'supervisor_id', 'slot_key', 'from_week', 'to_week')->orderBy('from_week')->orderBy('supervisor_id')->get();
+        $metrics = ['experience', 'supervision', 'attendance', 'respect'];
+        $query = $this->visibleAnswers($request)->select('window_id', 'supervisor_id', 'slot_key', 'from_week', 'to_week')->selectRaw('COUNT(*) as responses');
+        foreach ($metrics as $metric) {
+            $query->selectRaw("SUM({$metric}) as {$metric}_sum, COUNT({$metric}) as {$metric}_count");
+        }
+        $groups = $query->groupBy('window_id', 'supervisor_id', 'slot_key', 'from_week', 'to_week')->orderBy('from_week')->orderBy('to_week')->orderBy('supervisor_id')->get();
         $people = Person::whereIn('id', $groups->pluck('supervisor_id'))->get()->keyBy('id');
-
-        return ApiResponse::success($groups->map(function ($b) use ($people) {
-            // Aggregate all responses for this assessment and supervisor, including legacy batches.
-            $average = fn ($key) => $b->$key === null ? null : round((float) $b->$key, 2);
-
-            return ['id' => hash('sha256', $b->window_id.'|'.$b->slot_key.'|'.$b->supervisor_id), 'window_id' => $b->window_id, 'from_week' => $b->from_week, 'to_week' => $b->to_week, 'responses' => (int) $b->responses,
-                'supervisor_ar' => $people->get($b->supervisor_id)?->full_name_ar, 'supervisor_en' => $people->get($b->supervisor_id)?->full_name_en,
-                'experience' => $average('experience'), 'supervision' => $average('supervision')];
-        })->values());
+        $summarize = function ($rows) use ($metrics) {
+            $result = ['responses' => (int) $rows->sum('responses'), 'rating_counts' => []];
+            foreach ($metrics as $metric) {
+                $count = (int) $rows->sum($metric.'_count');
+                $result['rating_counts'][$metric] = $count;
+                // Weight actual ratings, never equally weight rounded weekly means.
+                $result[$metric] = $count ? round((float) $rows->sum($metric.'_sum') / $count, 2) : null;
+            }
+            return $result;
+        };
+        return ApiResponse::success($groups->groupBy('supervisor_id')->map(function ($rows, $supervisorId) use ($people, $summarize) {
+            $windowId = $rows->first()->window_id;
+            return ['id' => hash('sha256', $windowId.'|'.$supervisorId), 'window_id' => $windowId,
+                'from_week' => (int) $rows->min('from_week'), 'to_week' => (int) $rows->max('to_week'),
+                'supervisor_ar' => $people->get($supervisorId)?->full_name_ar, 'supervisor_en' => $people->get($supervisorId)?->full_name_en,
+                'weeks' => $rows->map(fn ($row) => ['id' => hash('sha256', $windowId.'|'.$row->slot_key.'|'.$supervisorId),
+                    'from_week' => (int) $row->from_week, 'to_week' => (int) $row->to_week] + $summarize(collect([$row])))->values(),
+            ] + $summarize($rows);
+        })->sortBy(fn ($row) => $row['supervisor_ar'] ?: $row['supervisor_en'])->values());
     }
 
     public function comments(Request $request)

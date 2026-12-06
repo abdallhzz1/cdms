@@ -123,9 +123,9 @@ class ClinicalStudentFeedback
             })->values()->all();
     }
 
-    public function participate(Student $student, string $key, int $experience, int $supervision, ?string $comment): void
+    public function participate(Student $student, string $key, int $experience, int $supervision, ?string $comment, ?int $attendance = null, ?int $respect = null): void
     {
-        DB::transaction(function () use ($student, $key, $experience, $supervision, $comment) {
+        DB::transaction(function () use ($student, $key, $experience, $supervision, $comment, $attendance, $respect) {
             // Locks serialize concurrent retries without attaching the anonymous answer to this row.
             Student::whereKey($student->id)->lockForUpdate()->firstOrFail();
             $slot = $this->catalog($student)->firstWhere('key', $key);
@@ -140,6 +140,7 @@ class ClinicalStudentFeedback
                 'id' => Str::uuid()->toString(), 'window_id' => $slot['window']->id, 'supervisor_id' => $slot['supervisor_id'],
                 'slot_key' => $slot['slot_key'], 'from_week' => $slot['from_week'], 'to_week' => $slot['to_week'],
                 'experience' => $experience ?: null, 'supervision' => $supervision ?: null,
+                'attendance' => $attendance ?: null, 'respect' => $respect ?: null,
                 'private_comment' => filled($comment) ? Crypt::encryptString(trim($comment)) : null,
             ]);
             DB::table('clinical_feedback_participations')->insert($scope + ['completed_on' => today()->toDateString()]);

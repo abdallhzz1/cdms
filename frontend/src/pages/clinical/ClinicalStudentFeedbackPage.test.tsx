@@ -9,6 +9,44 @@ const rotation = { id: 1, course_ar: 'الجراحة', course_en: 'Surgery', yea
 afterEach(() => { vi.restoreAllMocks(); localStorage.removeItem('cdms.locale'); document.cookie = 'XSRF-TOKEN=; expires=Thu, 01 Jan 1970 00:00:00 GMT; path=/'; });
 
 describe('clinical feedback review permissions', () => {
+  it('shows one supervisor summary with new question counts and collapsed weekly details', async () => {
+    localStorage.setItem('cdms.locale', 'en');
+    const metrics = { experience: 4, supervision: 4, attendance: 3, respect: 4, responses: 4, rating_counts: { experience: 4, supervision: 4, attendance: 2, respect: 2 } };
+    vi.spyOn(window, 'fetch').mockImplementation(async input => {
+      const url = String(input);
+      if (url.includes('/auth/me')) return response({ id: 3, name: 'Reader', roles: ['QUALITY'], permissions: [{ code: 'clinical_feedback.view', scope: 'global' }, { code: 'clinical_feedback.test', scope: 'global' }] });
+      if (url.includes('/options')) return response({ rotations: [rotation], minimum_responses: 1 });
+      if (url.includes('/reports?')) return response([{ id: 'supervisor', supervisor_en: 'Dr Clinical', from_week: 1, to_week: 2, ...metrics, weeks: [
+        { id: 'w1', from_week: 1, to_week: 1, ...metrics, responses: 1 },
+        { id: 'w2', from_week: 2, to_week: 2, ...metrics, responses: 3, attendance: null, rating_counts: { ...metrics.rating_counts, attendance: 0 } },
+      ] }]);
+      throw new Error(url);
+    });
+    renderWithProviders(<ClinicalStudentFeedbackPage />);
+    expect(await screen.findByRole('heading', { name: 'Dr Clinical' })).toBeVisible();
+    expect(screen.getAllByRole('article')).toHaveLength(1);
+    expect(screen.getAllByText('Attendance commitment')[0]).toBeVisible();
+    expect(screen.getByText('Week 1')).not.toBeVisible();
+    expect(screen.queryByRole('tab', { name: 'Test student portal' })).not.toBeInTheDocument();
+    await userEvent.click(screen.getByText('Weekly details'));
+    expect(screen.getByText('Week 1')).toBeVisible();
+    const week2 = screen.getByRole('region', { name: 'Week 2' });
+    expect(within(week2).getByText('Ratings: 0')).toBeVisible();
+    expect(within(week2).getByText('—')).toBeVisible();
+    expect(screen.getAllByRole('heading', { name: 'Dr Clinical' })).toHaveLength(1);
+  });
+
+  it('does not grant feedback access through obsolete test-only permissions', async () => {
+    localStorage.setItem('cdms.locale', 'en');
+    vi.spyOn(window, 'fetch').mockImplementation(async input => {
+      if (String(input).includes('/auth/me')) return response({ id: 3, name: 'Old tester', roles: ['ADMIN_ASSISTANT'], permissions: [{ code: 'clinical_feedback.test', scope: 'global' }] });
+      throw new Error('Obsolete testing permission must not request feedback data');
+    });
+    renderWithProviders(<ClinicalStudentFeedbackPage />);
+    expect(await screen.findByText('You do not have access to this workspace.')).toBeVisible();
+    expect(screen.queryByRole('tab')).not.toBeInTheDocument();
+  });
+
   it('keeps Arabic rating averages ordered as value / maximum', async () => {
     localStorage.setItem('cdms.locale', 'ar');
     vi.spyOn(window, 'fetch').mockImplementation(async input => {

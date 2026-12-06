@@ -11,7 +11,7 @@ const slot = { key: 'a'.repeat(64), rotation_id: 1, academic_year: '2026/2027', 
 afterEach(() => { vi.restoreAllMocks(); localStorage.removeItem('cdms.locale'); document.cookie = 'XSRF-TOKEN=; expires=Thu, 01 Jan 1970 00:00:00 GMT; path=/'; });
 
 describe('student clinical assessments', () => {
-  it('requires the two short answers, keeps the selected week after sending, and never sends student IDs or grades', async () => {
+  it('requires all four short answers, keeps the selected week after sending, and never sends student IDs or grades', async () => {
     localStorage.setItem('cdms.locale', 'en'); document.cookie = 'XSRF-TOKEN=test';
     let done = false; const bodies: Record<string, unknown>[] = [];
     vi.spyOn(window, 'fetch').mockImplementation(async (input, init) => {
@@ -29,10 +29,13 @@ describe('student clinical assessments', () => {
     expect(screen.getByText(/Your name and number are not shown/)).toBeVisible();
     await userEvent.click(screen.getByRole('button', { name: 'How useful was your training?: 4' }));
     await userEvent.click(screen.getByRole('button', { name: 'How was the supervision and guidance?: 5' }));
+    expect(submit).toBeDisabled();
+    await userEvent.click(screen.getByRole('button', { name: 'How consistently did the supervisor attend the scheduled training?: 3' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Did the supervisor treat you respectfully and welcome questions?: 4' }));
     expect(submit).toBeEnabled(); await userEvent.click(submit);
     expect(await screen.findByText('Your clinical assessment mark')).toBeVisible();
     expect(screen.queryByRole('button', { name: /Send and view my mark/ })).not.toBeInTheDocument();
-    expect(bodies).toEqual([{ key: slot.key, experience: 4, supervision: 5, comment: null }]);
+    expect(bodies).toEqual([{ key: slot.key, questionnaire_version: 2, experience: 4, supervision: 5, attendance: 3, respect: 4, comment: null }]);
     expect(screen.getByRole('combobox', { name: 'Week / period' })).toHaveValue(selectedWeek);
     await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Week / period' }), screen.getByRole('option', { name: 'Week 1' }));
     expect(screen.getByRole('button', { name: /Send and view my mark/ })).toBeDisabled();
@@ -53,7 +56,7 @@ describe('student clinical assessments', () => {
     });
     renderWithProviders(<ClinicalStudentAssessmentsPage />);
     const choices = await screen.findAllByRole('button', { name: 'Unable to assess' });
-    await userEvent.click(choices[0]); await userEvent.click(choices[1]);
+    for (const choice of choices) await userEvent.click(choice);
     await userEvent.type(screen.getByRole('textbox', { name: 'Anything you would like to share? (optional)' }), 'A training concern');
     await userEvent.click(screen.getByRole('button', { name: /Send and view my mark/ }));
     expect(await screen.findByRole('alert')).toHaveTextContent('Please retry');
@@ -135,9 +138,11 @@ describe('student clinical assessments', () => {
     const medicine = await screen.findByRole('region', { name: 'Week 2 · Medicine' });
     await userEvent.click(within(medicine).getByRole('button', { name: 'How useful was your training?: 4' }));
     await userEvent.click(within(medicine).getByRole('button', { name: 'How was the supervision and guidance?: 5' }));
+    await userEvent.click(within(medicine).getByRole('button', { name: 'How consistently did the supervisor attend the scheduled training?: 3' }));
+    await userEvent.click(within(medicine).getByRole('button', { name: 'Did the supervisor treat you respectfully and welcome questions?: 4' }));
     await userEvent.click(within(medicine).getByRole('button', { name: /Send and view my mark/ }));
     expect(await within(medicine).findByText('Your clinical assessment mark')).toBeVisible();
-    expect(bodies).toEqual([{ key: 'b'.repeat(64), experience: 4, supervision: 5, comment: null }]);
+    expect(bodies).toEqual([{ key: 'b'.repeat(64), questionnaire_version: 2, experience: 4, supervision: 5, attendance: 3, respect: 4, comment: null }]);
     const surgery = screen.getByRole('region', { name: 'Week 2 · Surgery' });
     expect(within(surgery).queryByText('Your clinical assessment mark')).not.toBeInTheDocument();
     expect(within(surgery).getByRole('button', { name: /Send and view my mark/ })).toBeDisabled();
@@ -165,6 +170,8 @@ describe('student clinical assessments', () => {
     expect(screen.queryByText('Your clinical assessment mark')).not.toBeInTheDocument();
     await userEvent.click(screen.getByRole('button', { name: 'How useful was your training?: 4' }));
     await userEvent.click(screen.getByRole('button', { name: 'How was the supervision and guidance?: 5' }));
+    await userEvent.click(screen.getByRole('button', { name: 'How consistently did the supervisor attend the scheduled training?: 3' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Did the supervisor treat you respectfully and welcome questions?: 4' }));
     await userEvent.click(screen.getByRole('button', { name: /Send and view my mark/ }));
     expect(await screen.findByText('Your clinical assessment mark')).toBeVisible();
   });

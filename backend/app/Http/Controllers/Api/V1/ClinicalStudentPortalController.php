@@ -49,8 +49,14 @@ class ClinicalStudentPortalController extends Controller
     {
         $student = $this->identity->student($request);
         abort_unless($student, 401);
-        $data = $request->validate(['key' => ['required', 'string', 'size:64'], 'experience' => ['required', 'integer', 'between:0,5'], 'supervision' => ['required', 'integer', 'between:0,5'], 'comment' => ['nullable', 'string', 'max:2000']]);
-        $this->feedback->participate($student, $data['key'], (int) $data['experience'], (int) $data['supervision'], $data['comment'] ?? null);
+        $data = $request->validate([
+            'key' => ['required', 'string', 'size:64'], 'experience' => ['required', 'integer', 'between:0,5'],
+            'supervision' => ['required', 'integer', 'between:0,5'], 'comment' => ['nullable', 'string', 'max:2000'],
+            'questionnaire_version' => ['sometimes', 'integer', 'in:1,2'],
+            'attendance' => ['required_if:questionnaire_version,2', 'nullable', 'integer', 'between:0,5'],
+            'respect' => ['required_if:questionnaire_version,2', 'nullable', 'integer', 'between:0,5'],
+        ]);
+        $this->feedback->participate($student, $data['key'], (int) $data['experience'], (int) $data['supervision'], $data['comment'] ?? null, $data['attendance'] ?? null, $data['respect'] ?? null);
 
         return ApiResponse::success(null);
     }
