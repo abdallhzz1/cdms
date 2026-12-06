@@ -186,5 +186,106 @@ class ClinicalReviewEntryOwnershipTest extends TestCase
         $this->assertEquals(18, $calculator->scores([$this->assignment->student_id], $rotation->course_id, $rotation->academic_year_id)->get($this->assignment->student_id));
         $this->assertDatabaseCount('clinical_assessments', 1);
         $this->assertSame('period', $mark->fresh()->assessment_kind);
+        $clear = $payload; unset($clear['score']);
+        $this->postJson('/api/v1/clinical-assessments/review-entry', [...$clear, 'assessment_id' => $mark->id, 'revision' => app(ClinicalReviewEntry::class)->revision($mark->fresh()), 'clear' => true])->assertOk()->assertJsonPath('data.score', null);
+        $this->assertNull($calculator->scores([$this->assignment->student_id], $rotation->course_id, $rotation->academic_year_id)->get($this->assignment->student_id));
+        $this->postJson('/api/v1/clinical-assessments/review-entry', [...$payload, 'assessment_id' => $mark->id, 'revision' => app(ClinicalReviewEntry::class)->revision($mark->fresh()), 'score' => 0])->assertOk()->assertJsonPath('data.status', 'submitted');
+        $this->assertEquals(0, $calculator->scores([$this->assignment->student_id], $rotation->course_id, $rotation->academic_year_id)->get($this->assignment->student_id));
+        $this->assertDatabaseCount('clinical_assessments', 1);
+    }
+
+    public function test_clearing_an_owned_weekly_zero_is_not_a_zero_grade_and_can_be_reentered_with_an_audit(): void
+    {
+        $this->component->update(['mini_osce_mode' => 'direct']);
+        $url = '/api/v1/clinical-assessments/review-entry';
+        $this->actingAs($this->reviewer)->postJson($url, [...$this->payload(), 'score' => 0])->assertOk();
+        $mark = ClinicalAssessment::firstOrFail();
+        $clear = $this->payload(); unset($clear['score']);
+        $clear = [...$clear, 'assessment_id' => $mark->id, 'revision' => app(ClinicalReviewEntry::class)->revision($mark), 'clear' => true];
+        $this->postJson($url, $clear)->assertOk()->assertJsonPath('data.score', null)->assertJsonPath('data.status', 'returned');
+        $this->assertNull($mark->fresh()->submitted_at);
+        $this->postJson($url, $clear)->assertConflict();
+        $audit = AuditLog::where('action', 'assessment.review.cleared')->firstOrFail();
+        $this->assertEquals(0, $audit->changes['before']['score']);
+        $this->assertNull($audit->changes['after']['score']);
+        $this->assertSame($this->reviewer->id, $audit->user_id);
+        $this->getJson('/api/v1/clinical-assessments/review-subgroup?subgroup_id='.$this->assignment->student_subgroup_id)->assertOk()
+            ->assertJsonPath('data.rotations.0.weeks.0.students.0.assessments.0.score', null)
+            ->assertJsonPath('data.rotations.0.weeks.0.students.0.ready', false);
+        $this->postJson($url, [...$this->payload(), 'score' => 8, 'assessment_id' => $mark->id, 'revision' => app(ClinicalReviewEntry::class)->revision($mark->fresh())])->assertOk()->assertJsonPath('data.status', 'submitted');
+        $rotation = $this->assignment->rotationBlock->rotation;
+        $this->assertEquals(16, app(\App\Services\ClinicalGradeCalculator::class)->scores([$this->assignment->student_id], $rotation->course_id, $rotation->academic_year_id)->get($this->assignment->student_id));
+        $this->assertDatabaseCount('clinical_assessments', 1);
+    }
+
+    public function test_clear_requests_cannot_bypass_ownership_revision_grade_lock_scope_or_validation(): void
+    {
+        $url = '/api/v1/clinical-assessments/review-entry';
+        $this->actingAs($this->reviewer)->postJson($url, $this->payload())->assertOk();
+        $mark = ClinicalAssessment::firstOrFail();
+        $clear = $this->payload(); unset($clear['score']);
+        $clear = [...$clear, 'assessment_id' => $mark->id, 'revision' => app(ClinicalReviewEntry::class)->revision($mark), 'clear' => true];
+        $this->actingAs($this->other)->postJson($url, $clear)->assertForbidden();
+        $this->actingAs($this->reviewer)->postJson($url, [...$clear, 'revision' => str_repeat('0', 64)])->assertConflict();
+        $this->postJson($url, [...$clear, 'score' => 1])->assertUnprocessable();
+        $this->postJson($url, [...$clear, 'assessment_id' => null])->assertUnprocessable();
+        $this->postJson($url, [...$this->payload(), 'score' => null])->assertUnprocessable();
+        $this->reviewer->update(['assigned_levels' => ['fifth']]);
+        $this->postJson($url, $clear)->assertNotFound();
+        $this->reviewer->update(['assigned_levels' => ['fourth']]);
+        $rotation = $this->assignment->rotationBlock->rotation;
+        $enrollment = StudentCourseEnrollment::create(['student_id' => $this->assignment->student_id, 'course_id' => $rotation->course_id, 'academic_year_id' => $rotation->academic_year_id, 'semester' => 'FIRST', 'status' => 'enrolled']);
+        $grade = GradeEntry::create(['student_course_enrollment_id' => $enrollment->id, 'status' => 'approved', 'max_score' => 100]);
+        $this->postJson($url, $clear)->assertUnprocessable();
+        $grade->delete();
+        $mark->update(['recording_source' => 'supervisor', 'recorded_by_user_id' => $this->supervisor->id]);
+        $this->postJson($url, [...$clear, 'revision' => app(ClinicalReviewEntry::class)->revision($mark->fresh())])->assertForbidden();
+        $this->assertEquals(7, $mark->fresh()->score);
+        $this->assertSame(0, AuditLog::where('action', 'assessment.review.cleared')->count());
+    }
+
+    public function test_both_mini_osce_modes_clear_only_the_owned_checkpoint_and_allow_fresh_entry(): void
+    {
+        foreach (['weekly_average', 'direct'] as $mode) {
+            $this->component->update(['mini_osce_mode' => $mode]);
+            $this->assignment->rotationBlock->update(['to_week' => $mode === 'direct' ? 6 : 12]);
+            $url = '/api/v1/clinical-assessments/review-mini-osce';
+            $this->actingAs($this->reviewer)->postJson($url, $this->miniPayload())->assertOk();
+            $old = DB::table('clinical_mini_osce_scores')->first();
+            $second = null;
+            $rotation = $this->assignment->rotationBlock->rotation;
+            if ($mode === 'direct') {
+                $block = RotationBlock::factory()->create(['rotation_id' => $rotation->id, 'from_week' => 7, 'to_week' => 12]);
+                $second = $this->assignment->replicate(); $second->rotation_block_id = $block->id; $second->save();
+                $this->postJson($url, [...$this->miniPayload(), 'assignment_id' => $second->id, 'score' => 2])->assertOk();
+                $this->assertEquals(3, app(\App\Services\CourseMiniOsce::class)->directScore($this->assignment->student_id, $rotation->course_id, $rotation->academic_year_id));
+            }
+            $clear = $this->miniPayload(); unset($clear['score']);
+            $clear = [...$clear, 'mini_score_id' => $old->id, 'revision' => app(ClinicalReviewEntry::class)->revision($old), 'clear' => true];
+            $this->actingAs($this->other)->postJson($url, $clear)->assertForbidden();
+            $this->actingAs($this->reviewer)->postJson($url, [...$clear, 'revision' => str_repeat('0', 64)])->assertConflict();
+            $this->postJson($url, [...$clear, 'mini_score_id' => null])->assertUnprocessable();
+            $enrollment = StudentCourseEnrollment::create(['student_id' => $this->assignment->student_id, 'course_id' => $rotation->course_id, 'academic_year_id' => $rotation->academic_year_id, 'semester' => 'FIRST', 'status' => 'enrolled']);
+            $grade = GradeEntry::create(['student_course_enrollment_id' => $enrollment->id, 'status' => 'locked', 'max_score' => 100]);
+            $this->postJson($url, $clear)->assertUnprocessable(); $grade->delete(); $enrollment->delete();
+            $this->postJson($url, $clear)->assertOk()->assertJsonPath('data.score', null);
+            $this->postJson($url, $clear)->assertConflict();
+            $this->assertDatabaseCount('clinical_mini_osce_scores', $second ? 1 : 0);
+            if ($second) {
+                $this->assertDatabaseHas('clinical_mini_osce_scores', ['rotation_block_id' => $second->rotation_block_id, 'score' => 2]);
+                $this->assertNull(app(\App\Services\CourseMiniOsce::class)->directScore($this->assignment->student_id, $rotation->course_id, $rotation->academic_year_id));
+            }
+            $audit = AuditLog::where('action', 'grade.mini_osce.review.cleared')->latest('id')->firstOrFail();
+            $this->assertEquals(4, $audit->changes['before']['score']);
+            $this->assertEquals($old->id, $audit->changes['before']['id']);
+            $this->getJson('/api/v1/clinical-assessments/review-subgroup?subgroup_id='.$this->assignment->student_subgroup_id)->assertOk()->assertJsonPath('data.mini_osce.0.students.0.score', null);
+            $this->postJson($url, [...$this->miniPayload(), 'score' => 0])->assertOk()->assertJsonPath('data.score', 0);
+            $replacement = DB::table('clinical_mini_osce_scores')->where('rotation_block_id', $this->assignment->rotation_block_id)->first();
+            $this->assertNotEquals($old->id, $replacement->id);
+            DB::table('clinical_mini_osce_scores')->where('id', $replacement->id)->update(['recording_source' => 'supervisor', 'recorded_by_user_id' => $this->supervisor->id]);
+            $replacement = DB::table('clinical_mini_osce_scores')->where('id', $replacement->id)->first();
+            $this->postJson($url, [...$clear, 'mini_score_id' => $replacement->id, 'revision' => app(ClinicalReviewEntry::class)->revision($replacement)])->assertForbidden();
+            DB::table('clinical_mini_osce_scores')->delete();
+        }
     }
 }

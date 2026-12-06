@@ -15,7 +15,7 @@ class ClinicalReviewEntry
     public function revision(object $record): string
     {
         return hash('sha256', json_encode([
-            (int) $record->id, (float) $record->score, (float) $record->max_score,
+            (int) $record->id, $record->score === null ? null : (float) $record->score, (float) $record->max_score,
             $record->status ?? null, (string) $record->updated_at,
             (int) ($record->recorded_by_user_id ?? 0), $record->recording_source ?? null,
             (string) ($record->superseded_at ?? ''),

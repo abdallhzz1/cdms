@@ -10,7 +10,7 @@ const person={id:3,full_name_ar:'مشرف تجريبي',full_name_en:'Test super
 const course={id:4,code:'MED',name_ar:'باطني',name_en:'Medicine'};
 const period={id:1,name_ar:'الفترة الأولى',name_en:'First period'};
 const assignment={id:20,supervisor:person,training_site:null,max_score:10,template_id:1};
-const assessment={id:7,status:'submitted',score:8,max_score:10,notes:null,evaluator:person,can_edit:true,revision:'a'.repeat(64)};
+const assessment={id:7,status:'submitted',score:8 as number|null,max_score:10,notes:null,evaluator:person,can_edit:true,revision:'a'.repeat(64)};
 const mini={student,rotation_id:10,assignment_id:20,mini_score_id:8 as number|undefined,can_edit:true,revision:'b'.repeat(64),checkpoint_week:6,supervisor:person,score:4 as number|null,max_score:5};
 const week=(number: number) => ({number,start_date:'2026-09-01',end_date:'2026-09-07',student_count:1,ready_count:1,students:[{student,supervisors:[person],assessment_assignments:[assignment],assessments:[assessment],ready:true}]});
 const detail=()=>({subgroup_id:1,rotations:[{id:10,course,clinical_period:period,weeks:[week(12)]}],final_osce:[],mini_osce:[] as {course:typeof course;academic_year:null;mode:string;max_score:number;students:typeof mini[]}[]});
@@ -49,6 +49,47 @@ describe('review score entry and ownership',()=>{
     await userEvent.click(within(table).getByRole('button',{name:'Test student · Week 12 · Q1 · Medicine'}));
     expect(screen.queryByRole('spinbutton')).not.toBeInTheDocument();
     expect(screen.getByText('8.0 / 10')).toBeVisible();
+    expect(screen.queryByRole('button',{name:'Clear score'})).not.toBeInTheDocument();
+  });
+
+  it('clears an owned score only after confirmation and never sends an empty value as zero',async()=>{
+    const saves=mock(detail());const table=await screen.findByRole('table',{name:'Q1'});
+    await userEvent.click(within(table).getByRole('button',{name:'Test student · Week 12 · Q1 · Medicine'}));
+    await userEvent.clear(screen.getByRole('spinbutton'));
+    expect(screen.getByRole('button',{name:'Save changes'})).toBeDisabled();
+    await userEvent.click(screen.getByRole('button',{name:'Clear score'}));
+    expect(saves).toHaveLength(0);
+    await userEvent.click(screen.getByRole('button',{name:'Cancel'}));
+    expect(saves).toHaveLength(0);
+    await userEvent.click(screen.getByRole('button',{name:'Clear score'}));
+    await userEvent.click(screen.getByRole('button',{name:'Confirm clearing'}));
+    await waitFor(()=>expect(saves).toHaveLength(1));
+    expect(saves[0].body).toEqual({assignment_id:20,student_id:1,evaluation_week:12,assessment_id:7,revision:'a'.repeat(64),clear:true});
+  });
+
+  it('resubmits an empty owned record and does not offer to clear it again',async()=>{
+    const response=detail();response.rotations[0].weeks[0].students[0].assessments[0]={...assessment,score:null,status:'returned'};
+    const saves=mock(response);const table=await screen.findByRole('table',{name:'Q1'});
+    await userEvent.click(within(table).getByRole('button',{name:'Test student · Week 12 · Q1 · Medicine'}));
+    expect(screen.getByRole('spinbutton')).toHaveValue(null);
+    expect(screen.queryByRole('button',{name:'Clear score'})).not.toBeInTheDocument();
+    await userEvent.type(screen.getByRole('spinbutton'),'0');
+    await userEvent.click(screen.getByRole('button',{name:'Save changes'}));
+    await waitFor(()=>expect(saves).toHaveLength(1));expect(saves[0].body.score).toBe(0);
+  });
+
+  it.each(['weekly_average','direct'])('clears an owned %s Mini OSCE using its ID and revision',async mode=>{
+    const response=detail();response.mini_osce=[{course,academic_year:null,mode,max_score:5,students:[mini]}];
+    const saves=mock(response);const table=await screen.findByRole('table',{name:'Q1'});
+    if(mode==='direct'){
+      await userEvent.click(screen.getByRole('button',{name:'Mini OSCE'}));
+      await userEvent.click(screen.getByRole('button',{name:'Test student · Week 6 Mini OSCE — Medicine'}));
+    }else await userEvent.click(within(table).getByRole('button',{name:'Test student · Mini OSCE — Week 13 · Q1 · Medicine'}));
+    await userEvent.click(screen.getByRole('button',{name:'Clear score'}));
+    await userEvent.click(screen.getByRole('button',{name:'Confirm clearing'}));
+    await waitFor(()=>expect(saves).toHaveLength(1));
+    expect(saves[0].url).toContain('/review-mini-osce');
+    expect(saves[0].body).toEqual({assignment_id:20,student_id:1,mini_score_id:8,revision:'b'.repeat(64),clear:true});
   });
 
   it.each(['weekly_average','direct'])('enters the %s Mini OSCE in its designated section',async mode=>{

@@ -556,9 +556,10 @@ class SupervisorController extends Controller
             'assignment_id' => ['required', 'integer'],
             'student_id' => ['required', 'integer', 'exists:students,id'],
             'evaluation_week' => ['nullable', 'integer', 'min:1'],
-            'score' => ['required', 'numeric', 'min:0'],
+            'clear' => ['sometimes', 'boolean'],
+            'score' => ['required_unless:clear,true', 'prohibited_if:clear,true', 'nullable', 'numeric', 'min:0'],
             'notes' => ['nullable', 'string', 'max:3000'],
-            'assessment_id' => ['nullable', 'integer', 'min:1'],
+            'assessment_id' => ['required_if:clear,true', 'nullable', 'integer', 'min:1'],
             'revision' => ['required_with:assessment_id', 'nullable', 'string', 'size:64'],
         ]);
 
@@ -579,7 +580,7 @@ class SupervisorController extends Controller
             $assignment->rotationBlock?->rotation?->course_id,
             $assignment->student?->batch_year,
         );
-        if (! $template) {
+        if (! $template && ! ($data['clear'] ?? false)) {
             throw ValidationException::withMessages(['assignment_id' => ['لا يوجد نموذج تقييم معتمد لهذا المساق والدفعة.']]);
         }
 
@@ -591,6 +592,16 @@ class SupervisorController extends Controller
                 $slot = $this->assessmentContinuity->forSlot($assignment, (int) $assignment->student_id, (int) $person->id, $kind, $week, $weekStart, $weekEnd);
                 $existing = (clone $slot)->whereKey($data['assessment_id'])->lockForUpdate()->firstOrFail();
                 app(\App\Services\ClinicalReviewEntry::class)->assertEditable($existing, auth()->id(), $data['revision'] ?? null);
+                if ($data['clear'] ?? false) {
+                    abort_if($existing->score === null, 409);
+                    $before = $existing->toArray();
+                    // Keep the record and any feedback references; an empty score is never an official zero.
+                    if ($existing->status === 'submitted') $workflow->transition($existing, 'returned', 'assessment.review.cleared');
+                    $existing->update(['score' => null, 'submitted_at' => null]);
+                    AuditLog::create(['user_id' => auth()->id(), 'action' => 'assessment.review.cleared', 'entity_type' => ClinicalAssessment::class,
+                        'entity_id' => $existing->id, 'changes' => ['before' => $before, 'after' => $existing->fresh()->toArray()]]);
+                    return $existing->fresh();
+                }
                 // An overlapping official mark must be resolved rather than overwritten.
                 abort_if(ClinicalAssessment::query()->where('student_id', $assignment->student_id)
                     ->whereHas('clinicalAssignment', fn ($q) => $q->where('distribution_version_id', $assignment->distribution_version_id)
@@ -603,7 +614,12 @@ class SupervisorController extends Controller
                     throw ValidationException::withMessages(['score' => [app()->getLocale() === 'ar' ? 'العلامة خارج الحد المسموح للتقييم.' : 'The score exceeds the assessment maximum.']]);
                 }
                 $before = $existing->only(['score', 'max_score', 'status', 'notes', 'recorded_by_user_id', 'recording_source']);
+                $resubmit = $existing->score === null && in_array($existing->status, ['draft', 'returned'], true);
                 $existing->update(['score' => $score]);
+                if ($resubmit) {
+                    $workflow->transition($existing->fresh(), 'submitted');
+                    $existing->update(['submitted_at' => now()]);
+                }
                 AuditLog::create(['user_id' => auth()->id(), 'action' => 'assessment.review.corrected', 'entity_type' => ClinicalAssessment::class,
                     'entity_id' => $existing->id, 'changes' => ['before' => $before, 'after' => $existing->fresh()->only(array_keys($before))]]);
                 return $existing->fresh();
@@ -623,9 +639,9 @@ class SupervisorController extends Controller
 
         return ApiResponse::success(
             $assessment->load('student', 'session', 'template.criteria', 'evaluator'),
-            app()->getLocale() === 'ar'
+            ($data['clear'] ?? false) ? (app()->getLocale() === 'ar' ? 'تم تفريغ العلامة.' : 'The score was cleared.') : (app()->getLocale() === 'ar'
                 ? 'تم حفظ التقييم باسم المشرف السريري المكلّف وإتاحته في سجل العلامات.'
-                : 'The assessment was recorded for the assigned clinical supervisor and is available in the grade sheet.'
+                : 'The assessment was recorded for the assigned clinical supervisor and is available in the grade sheet.')
         );
     }
 
@@ -634,8 +650,9 @@ class SupervisorController extends Controller
         $data = $request->validate([
             'assignment_id' => ['required', 'integer'],
             'student_id' => ['required', 'integer', 'exists:students,id'],
-            'score' => ['required', 'numeric', 'min:0'],
-            'mini_score_id' => ['nullable', 'integer', 'min:1'],
+            'clear' => ['sometimes', 'boolean'],
+            'score' => ['required_unless:clear,true', 'prohibited_if:clear,true', 'nullable', 'numeric', 'min:0'],
+            'mini_score_id' => ['required_if:clear,true', 'nullable', 'integer', 'min:1'],
             'revision' => ['required_with:mini_score_id', 'nullable', 'string', 'size:64'],
         ]);
         $assignment = $this->reviewScopedAssignments($request)->whereKey($data['assignment_id'])
@@ -784,9 +801,9 @@ class SupervisorController extends Controller
                 if ($max <= 0) throw ValidationException::withMessages(['score' => ["علامة الميني أوسكي يجب أن تكون بين 0 و {$max}."]]);
                 $this->assertReviewGradeOpen($assignment);
                 $key = ['student_id' => $data['student_id'], 'rotation_block_id' => $checkpoint->rotation_block_id, 'distribution_version_id' => $checkpoint->distribution_version_id];
-                $old = DB::table('clinical_mini_osce_scores')->where($key)->first();
+                $old = DB::table('clinical_mini_osce_scores')->where($key)->lockForUpdate()->first();
                 $max = (float) ($old?->max_score ?? $max);
-                if ((float) $data['score'] > $max) {
+                if (! ($data['clear'] ?? false) && (float) $data['score'] > $max) {
                     throw ValidationException::withMessages(['score' => [app()->getLocale() === 'ar' ? 'العلامة خارج الحد المسموح للميني أوسكي.' : 'The score exceeds the Mini OSCE maximum.']]);
                 }
                 if ($reviewAssignment) {
@@ -798,6 +815,14 @@ class SupervisorController extends Controller
                     }
                 }
                 if ($old && ($old->superseded_at || (int) $old->entered_by_person_id !== (int) $person->id)) throw ValidationException::withMessages(['score' => ['توجد علامة سابقة تتطلب مراجعة إدارة التقييمات.']]);
+                if ($reviewAssignment && ($data['clear'] ?? false)) {
+                    // The complete prior row remains in the audit; remove only this owned checkpoint from calculation.
+                    AuditLog::create(['user_id' => auth()->id(), 'action' => 'grade.mini_osce.review.cleared',
+                        'entity_type' => \App\Models\Course::class, 'entity_id' => $rotation->course_id,
+                        'changes' => ['before' => (array) $old, 'after' => null, 'mode' => $miniComponent->mini_osce_mode]]);
+                    DB::table('clinical_mini_osce_scores')->where('id', $old->id)->delete();
+                    return ['score' => null, 'max_score' => $max];
+                }
                 DB::table('clinical_mini_osce_scores')->updateOrInsert($key, ['entered_by_person_id' => $person->id, 'recorded_by_user_id' => auth()->id(),
                     'recording_source' => $reviewAssignment && (int) $person->user_id !== (int) auth()->id() ? 'review' : 'supervisor',
                     'score' => round((float) $data['score'], 2), 'max_score' => $old?->max_score ?? $max, 'created_at' => $old?->created_at ?? now(), 'updated_at' => now()]);
