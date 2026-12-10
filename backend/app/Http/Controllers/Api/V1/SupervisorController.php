@@ -283,6 +283,35 @@ class SupervisorController extends Controller
                 'scheduled_dates' => $lecture->scheduledDates(),
                 'group' => $lecture->group,
             ]);
+        $noticeRanges = [];
+        foreach ($assignments as $assignment) {
+            $groupId = (int) ($assignment->studentSubgroup?->student_group_id ?? 0);
+            [$start, $end] = $this->assignmentDateRange($assignment, true);
+            if ($groupId && $start && $end) {
+                $noticeRanges[$groupId][] = [$start->toDateString(), $end->toDateString()];
+            }
+        }
+        $universityLectureNotices = ClinicalUniversityLecture::query()
+            ->whereIn('student_group_id', array_keys($noticeRanges))
+            ->where('is_active', true)
+            ->where('supervisor_person_id', '!=', $person->id)
+            ->with('group:id,name')
+            ->orderBy('starts_on')->orderBy('starts_at')->get()
+            ->map(function (ClinicalUniversityLecture $lecture) use ($noticeRanges) {
+                $ranges = $noticeRanges[$lecture->student_group_id] ?? [];
+                $dates = collect($lecture->scheduledDates())->filter(fn (string $date) => collect($ranges)
+                    ->contains(fn (array $range) => $date >= $range[0] && $date <= $range[1]))->values();
+                if ($dates->isEmpty()) return null;
+
+                return [
+                    'id' => $lecture->id,
+                    'title' => $lecture->title,
+                    'starts_at' => $lecture->starts_at,
+                    'ends_at' => $lecture->ends_at,
+                    'scheduled_dates' => $dates,
+                    'group' => $lecture->group,
+                ];
+            })->filter()->values();
 
         return ApiResponse::success([
             'supervisor' => [
@@ -294,6 +323,7 @@ class SupervisorController extends Controller
             'assignments' => $assignments,
             'work_schedules' => $this->workScheduleService->schedules($person),
             'university_lectures' => $universityLectures,
+            'university_lecture_notices' => $universityLectureNotices,
             'attendance_records' => $attendance,
             'assessments' => $assessments,
             'student_notes' => $studentNotes,
