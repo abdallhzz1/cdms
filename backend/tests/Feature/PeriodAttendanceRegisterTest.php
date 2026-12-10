@@ -131,16 +131,28 @@ class PeriodAttendanceRegisterTest extends TestCase
         $this->assignment($this->first, 1, 12, 'Surgery');
         $this->assignment($this->first, 1, 12, 'Medicine');
         $lecture = ClinicalUniversityLecture::create(['student_group_id' => $this->group->id, 'supervisor_person_id' => $this->supervisor->id, 'title' => 'Campus', 'weekday' => 'monday', 'starts_at' => '09:00', 'ends_at' => '10:00', 'starts_on' => '2026-09-07', 'ends_on' => '2026-09-07', 'is_active' => true]);
-        $session = ClinicalUniversitySession::create(['clinical_university_lecture_id' => $lecture->id, 'session_date' => '2026-09-07', 'supervisor_person_id' => $this->supervisor->id]);
+        $session = ClinicalUniversitySession::create(['clinical_university_lecture_id' => $lecture->id, 'session_date' => '2026-09-07', 'supervisor_person_id' => $this->supervisor->id, 'qr_state' => 'open']);
         ClinicalUniversityAttendanceRecord::create(['clinical_university_session_id' => $session->id, 'student_id' => $this->student->id, 'status' => 'absent']);
         $days = collect($this->register($this->first)->assertOk()->json('data.subgroups.0.weeks.0.students.0.days'))->where('record_type', 'university');
         $this->assertCount(1, $days);
         $this->assertNull($days->first()['status']);
+        $this->assertFalse($days->first()['is_approved']);
         $this->assertTrue($days->first()['pending_approval']);
         $session->update(['approved_at' => now(), 'approved_by_user_id' => $this->user->id]);
         $days = collect($this->register($this->first)->assertOk()->json('data.subgroups.0.weeks.0.students.0.days'))->where('record_type', 'university');
         $this->assertCount(1, $days);
         $this->assertSame('absent', $days->first()['status']);
+        $this->assertTrue($days->first()['is_approved']);
+        $this->assertFalse($days->first()['pending_approval']);
+        // Older manual registers have no approval metadata but are finalized in
+        // the university screen. Keep their approved status in this projection.
+        foreach (['closed', null] as $legacyQrState) {
+            $session->update(['approved_at' => null, 'approved_by_user_id' => null, 'qr_state' => $legacyQrState]);
+            $days = collect($this->register($this->first)->assertOk()->json('data.subgroups.0.weeks.0.students.0.days'))->where('record_type', 'university');
+            $this->assertSame('absent', $days->first()['status']);
+            $this->assertTrue($days->first()['is_approved']);
+            $this->assertFalse($days->first()['pending_approval']);
+        }
         $lecture->update(['is_active' => false]);
         $this->assertCount(1, collect($this->register($this->first)->assertOk()->json('data.subgroups.0.weeks.0.students.0.days'))->where('record_type', 'university'));
     }

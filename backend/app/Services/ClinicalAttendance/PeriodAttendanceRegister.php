@@ -132,11 +132,11 @@ class PeriodAttendanceRegister
                                     continue;
                                 }
                             }
-                            $approved = $record && $record->session->approved_at;
+                            $approved = $record?->session?->isApproved() ?? false;
                             $days->push(['date' => $date, 'occurrence_key' => 'university:'.$lecture->id.':'.$date, 'record_type' => 'university',
                                 'record_id' => $record?->id, 'absence_notes_count' => (int) ($record?->absence_notes_count ?? 0), 'lecture_id' => $lecture->id,
                                 'lecture_title' => $lecture->title, 'starts_at' => $lecture->starts_at, 'scheduled' => true,
-                                'status' => $approved ? $record->status : null, 'pending_approval' => $record && ! $approved,
+                                'status' => $approved ? $record->status : null, 'is_approved' => $approved, 'pending_approval' => (bool) $record && ! $approved,
                                 'note' => $record?->excuse_note, 'recorded_by' => $record?->recorder?->name, 'recording_source' => 'university',
                                 'supervisor' => $lecture->supervisor, 'training_site' => ['name_ar' => 'الجامعة', 'name_en' => 'University'], 'field_observations' => []]);
                         }

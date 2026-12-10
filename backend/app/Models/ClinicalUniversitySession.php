@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 
 class ClinicalUniversitySession extends Model
@@ -15,6 +16,15 @@ class ClinicalUniversitySession extends Model
         // Previously saved manual and closed QR registers are historical final
         // registers too. Their actual approval actor/time was not recorded.
         return $this->exists && ($this->approved_at !== null || $this->qr_state !== 'open');
+    }
+
+    public function scopeApproved(Builder $query): Builder
+    {
+        return $query->where(function (Builder $query): void {
+            $query->whereNotNull('approved_at')
+                ->orWhereNull('qr_state')
+                ->orWhere('qr_state', '!=', 'open');
+        });
     }
 
     public function lecture()

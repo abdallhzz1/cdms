@@ -241,7 +241,7 @@ class AttendanceWarningController extends Controller
         $allowedPairs = $keys->map(fn (array $pair) => implode('|', $pair))->unique()->flip();
         $campusRecords = ClinicalUniversityAttendanceRecord::query()
             ->whereIn('student_id', $keys->pluck(0)->unique())->whereNotNull('status')
-            ->whereHas('session', fn ($session) => $session->whereNotNull('approved_at'))
+            ->whereHas('session', fn ($session) => $session->approved())
             ->whereHas('session.lecture')
             ->with(['session.lecture:id,student_group_id', 'session.lecture.group:id,academic_year_id'])
             ->get()->map(function (ClinicalUniversityAttendanceRecord $record) use ($mappingAssignments, $allowedPairs) {

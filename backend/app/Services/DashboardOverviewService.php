@@ -186,7 +186,7 @@ class DashboardOverviewService
     {
         $campus = ClinicalUniversityAttendanceRecord::query()->whereIn('student_id', $studentIds)
             ->whereHas('session', fn ($session) => $session->whereBetween('session_date', [$this->academicYear?->start_date?->toDateString() ?? '9999-01-01', min(today()->toDateString(), $this->academicYear?->end_date?->toDateString() ?? today()->toDateString())])
-                ->where(fn ($final) => $final->whereNull('qr_state')->orWhere('qr_state', 'closed')->orWhereNotNull('approved_at')))
+                ->approved())
             ->whereHas('session.lecture.group', fn ($group) => $group->where('academic_year_id', $this->academicYear?->id ?? 0)->whereIn('academic_level', ['fourth', 'fifth', 'sixth']))
             ->whereNotNull('status')->select('status', DB::raw('COUNT(*) as total'))->groupBy('status')->pluck('total', 'status');
         $charts->push($this->chart('university_attendance_status', 'donut', 'حضور محاضرات الجامعة للسريري', 'Clinical university lecture attendance', collect(AttendanceRecord::STATUSES)->map(fn ($status) => $this->chartItem($this->attendanceAr($status), ucfirst($status), (int) ($campus[$status] ?? 0)))->all()));

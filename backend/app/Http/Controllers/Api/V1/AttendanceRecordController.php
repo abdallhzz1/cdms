@@ -294,7 +294,7 @@ class AttendanceRecordController extends Controller
             ->whereIn('student_id', $assignments->pluck('student_id')->unique())
             ->whereHas('session.lecture', fn ($query) => $query->where('student_group_id', $groupId))
             ->withCount('absenceNotes')
-            ->with(['session:id,clinical_university_lecture_id,session_date,qr_state', 'recorder:id,name'])
+            ->with(['session:id,clinical_university_lecture_id,session_date,qr_state,approved_at', 'recorder:id,name'])
             ->get()->keyBy(fn (ClinicalUniversityAttendanceRecord $record) => implode('|', [
                 $record->student_id, $record->session?->clinical_university_lecture_id,
                 $record->session?->session_date?->toDateString(),
@@ -398,13 +398,15 @@ class AttendanceRecordController extends Controller
                                             if (! $member && ! $record) {
                                                 return null;
                                             }
+                                            $approved = $record?->session?->isApproved() ?? false;
 
                                             return [
                                                 'date' => $date, 'rotation_block_id' => null, 'lecture_id' => $lecture->id,
                                                 'record_id' => $record?->id, 'record_type' => 'university', 'absence_notes_count' => (int) ($record?->absence_notes_count ?? 0),
                                                 'lecture_title' => $lecture->title, 'starts_at' => $lecture->starts_at,
                                                 'scheduled' => $member && in_array($date, $lecture->scheduledDates(), true),
-                                                'status' => $record?->status, 'check_in_at' => null, 'check_out_at' => null,
+                                                'status' => $approved ? $record?->status : null, 'is_approved' => $approved,
+                                                'pending_approval' => (bool) $record && ! $approved, 'check_in_at' => null, 'check_out_at' => null,
                                                 'recording_source' => $record ? ($record->session?->qr_state ? 'university_qr' : 'university_manual') : null,
                                                 'is_incomplete' => false, 'note' => $record?->excuse_note,
                                                 'recorded_by' => $record?->recorder?->name,

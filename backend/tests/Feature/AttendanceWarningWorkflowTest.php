@@ -127,7 +127,7 @@ class AttendanceWarningWorkflowTest extends TestCase
             ]);
             $session = ClinicalUniversitySession::create([
                 'clinical_university_lecture_id' => $lecture->id,
-                'session_date' => '2026-09-02', 'supervisor_person_id' => $supervisor->id,
+                'session_date' => '2026-09-02', 'supervisor_person_id' => $supervisor->id, 'qr_state' => 'open',
             ]);
             ClinicalUniversityAttendanceRecord::create([
                 'clinical_university_session_id' => $session->id, 'student_id' => $this->student->id,
@@ -137,6 +137,11 @@ class AttendanceWarningWorkflowTest extends TestCase
 
         $this->actingAs($this->rta)->getJson('/api/v1/attendance-warnings?course_id='.$this->rotation->course_id)
             ->assertOk()->assertJsonCount(0, 'data');
+        $pending = $this->actingAs($this->rta)->getJson('/api/v1/attendance-records/review-group?student_group_id='.$group->id)
+            ->assertOk()->json('data.subgroups.0.rotations.0.weeks.0.students.0.days');
+        $this->assertCount(2, $pending);
+        $this->assertEqualsCanonicalizing([null, null], collect($pending)->pluck('status')->all());
+        $this->assertTrue(collect($pending)->every(fn (array $day) => $day['pending_approval']));
         ClinicalUniversitySession::whereHas('lecture', fn ($q) => $q->where('student_group_id', $group->id))->update(['approved_at' => now()]);
         $this->actingAs($this->rta)->getJson('/api/v1/attendance-warnings?course_id='.$this->rotation->course_id)
             ->assertOk()->assertJsonCount(1, 'data')
@@ -150,6 +155,16 @@ class AttendanceWarningWorkflowTest extends TestCase
         $this->assertCount(2, $review);
         $this->assertCount(2, collect($review)->pluck('lecture_id')->unique());
         $this->assertEqualsCanonicalizing(['absent', 'absent'], collect($review)->pluck('status')->all());
+        $this->assertTrue(collect($review)->every(fn (array $day) => $day['is_approved'] && ! $day['pending_approval']));
+
+        // Legacy manual registers have no QR state or approval timestamp but are finalized.
+        ClinicalUniversitySession::whereHas('lecture', fn ($q) => $q->where('student_group_id', $group->id))
+            ->update(['approved_at' => null, 'qr_state' => null]);
+        $this->actingAs($this->rta)->getJson('/api/v1/attendance-warnings?course_id='.$this->rotation->course_id)
+            ->assertOk()->assertJsonCount(1, 'data')->assertJsonPath('data.0.absent_days', 2);
+        $legacyReview = $this->actingAs($this->rta)->getJson('/api/v1/attendance-records/review-group?student_group_id='.$group->id)
+            ->assertOk()->json('data.subgroups.0.rotations.0.weeks.0.students.0.days');
+        $this->assertEqualsCanonicalizing(['absent', 'absent'], collect($legacyReview)->pluck('status')->all());
 
         // A bad overlapping distribution must not silently assign campus absences to either course,
         // even when the warning screen is filtered to the first course.
