@@ -533,6 +533,16 @@ export function DistributionPage() {
     )));
   };
   const doctorIsAvailable = (doctor: Doctor) => doctorAvailableDays(doctor).length > 0;
+  const doctorHasMultipleWorkplaces = (doctor: Doctor) => {
+    const rotationStart = schedule?.rotation?.start_date?.slice(0, 10) ?? startDate;
+    const rotationEnd = schedule?.rotation?.effective_end_date?.slice(0, 10) ?? rotationStart;
+    const siteIds = new Set((doctor.work_schedules ?? [])
+      .filter((item) => item.days.some((day) => day.status === "work")
+        && (!item.valid_from || item.valid_from <= rotationEnd)
+        && (!item.valid_until || item.valid_until >= rotationStart))
+      .map((item) => Number(item.training_site_id)));
+    return siteIds.size > 1;
+  };
   const selectedFollowDoctor = rowForm.supervisors.length === 1 ? rowDoctors.find(doctor=>String(doctor.id)===rowForm.supervisors[0].personId) : undefined;
   const followLocations = selectedFollowDoctor?.work_schedules?.filter(item=>item.days.some(day=>day.status==='work')
     && (!item.valid_until||!schedule?.rotation?.start_date||item.valid_until>=schedule.rotation.start_date.slice(0,10))
@@ -2341,7 +2351,8 @@ export function DistributionPage() {
                     if (selected) return setRowForm({ ...rowForm, followWorkplaces:false, supervisors: rowForm.supervisors.filter((item) => item.personId !== personId) });
                     const claimedDays = rowForm.supervisors.flatMap((item) => item.weekdays);
                     const weekdays = doctorAvailableDays(doctor).filter((day) => !claimedDays.includes(day));
-                    setRowForm({ ...rowForm, followWorkplaces:false, supervisors: [...rowForm.supervisors, { personId, weekdays }] });
+                    const followWorkplaces = rowForm.supervisors.length === 0 && doctorHasMultipleWorkplaces(doctor);
+                    setRowForm({ ...rowForm, followWorkplaces, supervisors: [...rowForm.supervisors, { personId, weekdays }] });
                   }} className={`flex w-full items-center gap-2 rounded-lg border px-3 py-2 text-start text-xs font-bold ${selected ? "border-teal-500 bg-teal-50 text-teal-900" : available ? "border-slate-200 text-slate-700 hover:border-teal-200" : "cursor-not-allowed border-slate-100 bg-slate-50 text-slate-300"}`}>
                     <span className={`grid h-4 w-4 shrink-0 place-items-center rounded border ${selected ? "border-teal-600 bg-teal-600 text-white" : "border-slate-300"}`}>{selected ? "✓" : ""}</span>
                     <span>{ar ? doctor.full_name_ar : doctor.full_name_en || doctor.full_name_ar}{doctor.specialty ? ` — ${doctor.specialty}` : ""}</span>
