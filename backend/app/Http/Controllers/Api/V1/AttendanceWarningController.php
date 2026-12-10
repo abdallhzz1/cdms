@@ -243,7 +243,7 @@ class AttendanceWarningController extends Controller
             ->whereIn('student_id', $keys->pluck(0)->unique())->whereNotNull('status')
             ->whereHas('session', fn ($session) => $session->approved())
             ->whereHas('session.lecture')
-            ->with(['session.lecture:id,student_group_id', 'session.lecture.group:id,academic_year_id'])
+            ->with(['session.lecture:id,student_group_id,title', 'session.lecture.group:id,academic_year_id'])
             ->get()->map(function (ClinicalUniversityAttendanceRecord $record) use ($mappingAssignments, $allowedPairs) {
                 $lecture = $record->session?->lecture;
                 $date = $record->session?->session_date?->toDateString();
@@ -310,11 +310,37 @@ class AttendanceWarningController extends Controller
                     return null;
                 }
 
-                $statusDates = fn (string $status) => $group
-                    ->where('status', $status)
-                    ->map(fn (AttendanceRecord $record) => $record->session->session_date->toDateString())
-                    ->unique()
-                    ->count() + $campus->where('status', $status)->count();
+                $dailyRecords = $group->map(fn (AttendanceRecord $record) => [
+                    'date' => $record->session->session_date->toDateString(),
+                    'status' => $record->status,
+                    'note' => $record->excuse_note,
+                    'lecture_title' => null,
+                ])->merge($campus->map(fn (ClinicalUniversityAttendanceRecord $record) => [
+                    'date' => $record->session->session_date->toDateString(),
+                    'status' => $record->status,
+                    'note' => $record->excuse_note,
+                    'lecture_title' => $record->session->lecture?->title,
+                ]))->groupBy('date')->map(function (Collection $items, string $date) {
+                    $statuses = $items->pluck('status')->filter()->unique();
+                    // A date is one attendance day: unexcused absence takes precedence over other lecture records that day.
+                    $status = $statuses->contains('absent') ? 'absent'
+                        : ($statuses->contains('excused') ? 'excused'
+                            : ($statuses->contains('late') ? 'late'
+                                : ($statuses->contains('present') ? 'present' : null)));
+
+                    return ['date' => $date, 'status' => $status, 'records' => $items->values()];
+                })->sortKeys()->values();
+
+                $statusDates = fn (string $status) => $dailyRecords->where('status', $status)->count();
+                $excuseReasons = $dailyRecords->flatMap(fn (array $day) => $day['records']
+                    ->filter(fn (array $record) => filled($record['note'])
+                        && in_array($record['status'], ['absent', 'excused'], true))
+                    ->map(fn (array $record) => [
+                        'date' => $day['date'],
+                        'status' => $record['status'],
+                        'reason' => $record['note'],
+                        'lecture_title' => $record['lecture_title'],
+                    ]))->unique(fn (array $item) => implode('|', [$item['date'], $item['status'], $item['reason'], $item['lecture_title'] ?? '']))->values();
 
                 $absentDays = $statusDates('absent');
                 $percentage = round(($absentDays / $requiredDays) * 100, 2);
@@ -352,11 +378,12 @@ class AttendanceWarningController extends Controller
                         'sequence' => $rotation->clinicalPeriod->sequence,
                     ] : null,
                     'total_required_days' => $requiredDays,
-                    'recorded_days' => $group->map(fn (AttendanceRecord $record) => $record->session->session_date->toDateString())->unique()->count() + $campus->count(),
+                    'recorded_days' => $dailyRecords->whereNotNull('status')->count(),
                     'present_days' => $statusDates('present'),
                     'absent_days' => $absentDays,
                     'late_days' => $statusDates('late'),
                     'excused_days' => $statusDates('excused'),
+                    'excuse_reasons' => $excuseReasons,
                     'absence_percentage' => $percentage,
                     'current_threshold' => $currentThreshold,
                     'last_sent' => [
@@ -390,7 +417,7 @@ class AttendanceWarningController extends Controller
 
 الموضوع: إنذار رسمي بسبب تجاوز نسبة الغياب المسموح بها
 
-تشير سجلات الحضور في مساق {$courseName} ({$summary['course']['code']}) إلى أن نسبة غيابك بلغت {$summary['absence_percentage']}%، بواقع {$summary['absent_days']} غيابات من أصل {$summary['total_required_days']} وحدة حضور معتمدة للمساق (الساعات المعتمدة × 5). وتُحسب محاضرات الجامعة بكشوف مستقلة، حتى عند وقوع محاضرتين في اليوم نفسه.
+تشير سجلات الحضور في مساق {$courseName} ({$summary['course']['code']}) إلى أن نسبة غيابك بلغت {$summary['absence_percentage']}%، بواقع {$summary['absent_days']} أيام غياب من أصل {$summary['total_required_days']} يوم حضور معتمد للمساق (الساعات المعتمدة × 5). وعند تعدد محاضرات الجامعة في اليوم نفسه، يُحتسب الغياب يومًا واحدًا.
 
 نظراً لتجاوز نسبة الغياب 20%، يرجى مراجعة عمادة كلية الطب في أقرب وقت ممكن للتحقق من السجل واستكمال الإجراءات الأكاديمية اللازمة.
 
@@ -398,7 +425,7 @@ Dear Student,
 
 Subject: Formal warning for exceeding the permitted absence rate
 
-Your recorded absence in {$courseNameEn} ({$summary['course']['code']}) has reached {$summary['absence_percentage']}% ({$summary['absent_days']} of {$summary['total_required_days']} required attendance units). University lectures have separate registers, even when two occur on the same day.
+Your recorded absence in {$courseNameEn} ({$summary['course']['code']}) has reached {$summary['absence_percentage']}% ({$summary['absent_days']} absence days out of {$summary['total_required_days']} required days). Multiple university lectures on the same day count as one absence day.
 
 As your absence rate has exceeded 20%, please visit the Dean's Office of the Faculty of Medicine as soon as possible to review your attendance record and complete the required academic procedures.
 
@@ -413,7 +440,7 @@ TEXT;
 الموضوع: تنبيه أولي بخصوص نسبة الغياب
 
 نود تنبيهك إلى أن نسبة غيابك المسجلة في مساق {$courseName} ({$summary['course']['code']}) بلغت {$summary['absence_percentage']}%.
-عدد الغيابات: {$summary['absent_days']} من أصل {$summary['total_required_days']} وحدة حضور معتمدة للمساق (الساعات المعتمدة × 5). وتُحسب محاضرات الجامعة بكشوف مستقلة، حتى عند وقوع محاضرتين في اليوم نفسه.
+عدد أيام الغياب: {$summary['absent_days']} من أصل {$summary['total_required_days']} يوم حضور معتمد للمساق (الساعات المعتمدة × 5). وعند تعدد محاضرات الجامعة في اليوم نفسه، يُحتسب الغياب يومًا واحدًا.
 
 هذا تنبيه أولي بعد تجاوز نسبة 10%. يرجى الالتزام بالدوام ومراجعة سجل حضورك مع مساعد البحث والتدريس أو إدارة الدائرة السريرية لتجنب الوصول إلى مرحلة الإنذار الرسمي.
 
@@ -421,7 +448,7 @@ Dear Student,
 
 Subject: Initial attendance notice
 
-Your recorded absence in {$courseNameEn} ({$summary['course']['code']}) is currently {$summary['absence_percentage']}% ({$summary['absent_days']} of {$summary['total_required_days']} required attendance units), which exceeds the 10% initial-notice threshold. University lectures have separate registers, even when two occur on the same day.
+Your recorded absence in {$courseNameEn} ({$summary['course']['code']}) is currently {$summary['absence_percentage']}% ({$summary['absent_days']} absence days out of {$summary['total_required_days']} required days), which exceeds the 10% initial-notice threshold. Multiple university lectures on the same day count as one absence day.
 
 Please maintain regular attendance and review your record with the Research and Teaching Assistant or the Clinical Department administration to avoid reaching the formal-warning stage.
 

@@ -33,20 +33,23 @@ export function organizeAttendanceGroups(groups: AttendanceGroup[]): AttendanceM
   }
   return [...main.values()].map(group => ({ key: group.key, id: group.id, name: group.name, academicYear: group.academicYear, academicLevel: group.academicLevel, subgroups: [...group.subgroupMap.values()].sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true })) })).sort((a, b) => `${a.academicYear?.code ?? ''}:${a.name}`.localeCompare(`${b.academicYear?.code ?? ''}:${b.name}`, undefined, { numeric: true }));
 }
-type Day = Omit<AbsenceNoteRecord, 'record_type'> & { record_type?: 'clinical' | 'university' | 'field'; occurrence_key?: string; pending_approval?: boolean; field_conflict?: boolean; field_observations?: Array<{id:number;status:'present'|'absent';recorded_by?:string|null;reference:string}>; date: string; scheduled: boolean; status: 'present' | 'absent' | 'late' | 'excused' | null; lecture_id?: number; lecture_title?: string; check_in_at?: string | null; check_out_at?: string | null; recording_source?: string | null; is_incomplete?: boolean; note?: string | null; recorded_by?: string | null; qr_session?: { state: string; check_in_opened_at?: string | null; check_in_closed_at?: string | null; check_out_opened_at?: string | null; finalized_at?: string | null } | null; supervisor?: { full_name_ar?: string; full_name_en?: string | null } | null; training_site?: Named | null };
+type Day = Omit<AbsenceNoteRecord, 'record_type'> & { record_type?: 'clinical' | 'university' | 'field'; occurrence_key?: string; pending_approval?: boolean; field_conflict?: boolean; field_observations?: Array<{id:number;status:'present'|'absent';recorded_by?:string|null;reference:string}>; date: string; scheduled: boolean; status: 'present' | 'absent' | 'late' | 'excused' | null; lecture_id?: number; lecture_title?: string; starts_at?:string; check_in_at?: string | null; check_out_at?: string | null; recording_source?: string | null; is_incomplete?: boolean; note?: string | null; recorded_by?: string | null; qr_session?: { state: string; check_in_opened_at?: string | null; check_in_closed_at?: string | null; check_out_opened_at?: string | null; finalized_at?: string | null } | null; supervisor?: { full_name_ar?: string; full_name_en?: string | null } | null; training_site?: Named | null };
 type StudentWeek = { student_id: number; assigned: boolean; schedule_issue?: 'supervisor_missing' | 'site_missing' | 'no_matching_availability' | null; days: Day[] };
 type Period = { key:string; id:number|null; name_ar:string; name_en?:string|null; start_date:string; end_date:string; weeks_count:number; rotation_ids?:number[] };
 type Week = { courses?:Named[]; number: number; start_date: string; end_date: string; students: StudentWeek[] };
 type Rotation = { id: number; course?: Named | null; clinical_period?: Named | null; weeks: Week[] };
 type Subgroup = { id: number; name: string; students: Student[]; weeks: Week[] };
 type ReviewGroup = { period:Period; student_group_id: number; subgroups: Subgroup[] };
-type Warning = { student: Student & { email: string }; rotation_id: number; course: Named; absent_days: number; total_required_days: number; absence_percentage: number; current_threshold: 10 | 20; last_sent: { '10': { sent_at: string } | null; '20': { sent_at: string } | null } };
+type Warning = { student: Student & { email: string }; rotation_id: number; course: Named; present_days:number; absent_days: number; excused_days:number; late_days:number; excuse_reasons:Array<{date:string;status:string;reason:string;lecture_title?:string|null}>; total_required_days: number; absence_percentage: number; current_threshold: 10 | 20; last_sent: { '10': { sent_at: string } | null; '20': { sent_at: string } | null } };
 type Selection = { student: Student; week: Week; row: StudentWeek; course?: Named | null };
 const shortDate = (date: string, ar: boolean) => new Intl.DateTimeFormat(ar ? 'ar-PS' : 'en-GB', { day: '2-digit', month: '2-digit' }).format(new Date(`${date.slice(0, 10)}T12:00:00`));
 const shortTime = (date: string | null | undefined, ar: boolean) => date ? new Intl.DateTimeFormat(ar ? 'ar-PS' : 'en-GB', { hour: '2-digit', minute: '2-digit' }).format(new Date(date)) : '—';
 const nameOf = (value: Named | null | undefined, ar: boolean) => ar ? value?.name_ar || value?.name : value?.name_en || value?.name_ar || value?.name;
 const statusOf = (status: Day['status'], tr: (a: string, e: string) => string) => status === 'present' ? tr('حاضر', 'Present') : status === 'absent' ? tr('غائب', 'Absent') : status === 'late' ? tr('متأخر', 'Late') : status === 'excused' ? tr('بعذر', 'Excused') : tr('لم يُرصد', 'Not recorded');
-const occurrenceKey = (day:Day) => day.occurrence_key || (day.lecture_id ? `university:${day.lecture_id}:${day.date}` : `clinical:${day.date}`);
+function statusForDay(days:Day[]):Day['status']{
+  const statuses=new Set(days.map(day=>day.status).filter(Boolean));
+  return statuses.has('absent')?'absent':statuses.has('excused')?'excused':statuses.has('late')?'late':statuses.has('present')?'present':null;
+}
 
 export function AttendanceMasterPage() {
   const { can } = useAuth();
@@ -90,7 +93,18 @@ export function AttendanceMasterPage() {
         {reviewQuery.data.subgroups.filter(s=>subgroupId==='all'||String(s.id)===subgroupId).map(subgroup => <section key={subgroup.id} className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm"><header className="flex items-center justify-between border-b border-slate-100 px-4 py-3 sm:px-5"><div><h2 className="text-lg font-black text-teal-900">{t('attendanceRegister.subgroup')} <bdi>{subgroup.name}</bdi></h2><p className="text-xs text-slate-500">{subgroup.students.length} {tr('طلاب', 'students')}</p></div><span className="text-xs text-slate-500">{nameOf(reviewQuery.data.period,ar)}</span></header><RotationMatrix key={periodKey} rotation={{id:0,weeks:subgroup.weeks}} students={subgroup.students} ar={ar} tr={tr} onSelect={setSelection} /></section>)}
 
         </>}
-        {activeTab === 'alerts' && <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm"><header className="flex items-center justify-between border-b border-slate-100 px-4 py-3 sm:px-5"><div><h2 className="flex items-center gap-2 text-sm font-black text-slate-900"><AlertTriangle className="h-4 w-4 text-amber-600" />{tr('تنبيهات الغياب التراكمية', 'Cumulative absence alerts')}</h2><p className="text-xs text-slate-500">{tr('تنبيهات تراكمية لمساقات الفترة المختارة. الرصد الميداني لا يدخل في الإنذار.', 'Cumulative course alerts for the selected period. Field observations are excluded.')}</p></div><span className="rounded-full bg-amber-50 px-3 py-1 text-xs font-bold text-amber-800">{warnings.length}</span></header>{mailNotice && <p role="status" className="m-4 rounded-lg bg-teal-50 p-3 text-xs text-teal-800">{mailNotice}</p>}{warningsQuery.isLoading ? <LoadingState /> : warningsQuery.isError ? <div className="p-4"><ErrorState onRetry={() => warningsQuery.refetch()} /></div> : !warnings.length ? <p className="p-5 text-xs text-slate-500">{tr('لا توجد تنبيهات غياب حاليًا.', 'No absence alerts right now.')}</p> : <div className="divide-y divide-slate-100">{warnings.map(warning => { const sent = warning.last_sent[String(warning.current_threshold) as '10' | '20']; return <article key={`${warning.student.id}-${warning.rotation_id}`} className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-5"><div><b className="text-xs text-slate-900">{ar ? warning.student.full_name_ar : warning.student.full_name_en || warning.student.full_name_ar}</b><p className="text-[11px] text-slate-500">{nameOf(warning.course, ar)} · {warning.absent_days}/{warning.total_required_days} {tr('غياب', 'absences')} · {Number(warning.absence_percentage).toFixed(1)}%</p></div><div className="flex items-center gap-2"><span className={`rounded-full px-2 py-1 text-[10px] font-black ${warning.current_threshold === 20 ? 'bg-rose-50 text-rose-700' : 'bg-amber-50 text-amber-700'}`}>{warning.current_threshold === 20 ? tr('إنذار رسمي', 'Formal warning') : tr('تنبيه أولي', 'Initial notice')}</span>{sent && <span className="text-[10px] text-teal-700">{tr('أُرسل', 'Sent')}</span>}{can('attendance.notify') && <button type="button" disabled={sendWarning.isPending} onClick={() => { if (window.confirm(tr(`إرسال التنبيه إلى ${warning.student.email}؟`, `Send warning to ${warning.student.email}?`))) sendWarning.mutate({ warning, resend: Boolean(sent) }); }} className="inline-flex items-center gap-1 rounded-lg bg-teal-700 px-3 py-2 text-[11px] font-bold text-white disabled:opacity-50"><Mail className="h-3.5 w-3.5" />{sent ? tr('إعادة الإرسال', 'Resend') : tr('إرسال', 'Send')}</button>}</div></article>; })}</div>}</section>}
+        {activeTab === 'alerts' && <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
+          <header className="flex items-center justify-between gap-3 border-b border-slate-100 px-4 py-3 sm:px-5"><div><h2 className="flex items-center gap-2 text-sm font-black text-slate-900"><AlertTriangle className="h-4 w-4 text-slate-500" />{tr('تنبيهات الغياب التراكمية', 'Cumulative absence alerts')}</h2><p className="mt-1 text-xs text-slate-500">{tr('الغياب محسوب بالأيام؛ محاضرات الجامعة المتعددة في اليوم نفسه تُحتسب يومًا واحدًا. الرصد الميداني خارج التنبيه.', 'Absence is counted by day; multiple university lectures on one day count once. Field observations are excluded.')}</p></div><span className="rounded-full bg-slate-100 px-3 py-1 text-xs font-bold text-slate-700">{warnings.length}</span></header>
+          {mailNotice && <p role="status" className="m-4 rounded-lg bg-slate-50 p-3 text-xs text-slate-700">{mailNotice}</p>}
+          {warningsQuery.isLoading ? <LoadingState /> : warningsQuery.isError ? <div className="p-4"><ErrorState onRetry={() => warningsQuery.refetch()} /></div> : !warnings.length ? <p className="p-5 text-xs text-slate-500">{tr('لا توجد تنبيهات غياب حاليًا.', 'No absence alerts right now.')}</p> : <div className="divide-y divide-slate-100">{warnings.map(warning => {
+            const sent = warning.last_sent[String(warning.current_threshold) as '10' | '20'];
+            return <article key={`${warning.student.id}-${warning.rotation_id}`} className="space-y-3 px-4 py-4 sm:px-5">
+              <div className="flex flex-wrap items-start justify-between gap-3"><div className="min-w-0"><b className="text-sm text-slate-900">{ar ? warning.student.full_name_ar : warning.student.full_name_en || warning.student.full_name_ar}</b><p className="mt-1 text-xs text-slate-600">{nameOf(warning.course, ar)} · {warning.student.university_number}</p><p className="mt-1 text-[11px] text-slate-500">{tr('نسبة الغياب','Absence rate')}: {Number(warning.absence_percentage).toFixed(1)}% · {warning.absent_days}/{warning.total_required_days} {tr('يومًا مطلوبًا','required days')}</p></div><div className="flex flex-wrap items-center gap-2"><span className="rounded-full bg-slate-100 px-2.5 py-1 text-[10px] font-bold text-slate-700">{warning.current_threshold===20?tr('إنذار رسمي','Formal warning'):tr('تنبيه أولي','Initial notice')}</span>{sent&&<span className="text-[10px] text-slate-500">{tr('أُرسل سابقًا','Previously sent')}</span>}{can('attendance.notify')&&<button type="button" disabled={sendWarning.isPending} onClick={()=>{if(window.confirm(tr(`إرسال التنبيه إلى ${warning.student.email}؟`,`Send warning to ${warning.student.email}?`)))sendWarning.mutate({warning,resend:Boolean(sent)});}} className="inline-flex min-h-10 items-center gap-1.5 rounded-lg bg-teal-800 px-3 py-2 text-[11px] font-bold text-white disabled:opacity-50"><Mail className="h-3.5 w-3.5"/>{sent?tr('إعادة الإرسال','Resend'):tr('إرسال التنبيه','Send warning')}</button>}</div></div>
+              <dl className="grid grid-cols-2 gap-2 sm:grid-cols-4"><div className="rounded-xl bg-slate-50 px-3 py-2"><dt className="text-[10px] text-slate-500">{tr('أيام الحضور','Days attended')}</dt><dd className="mt-0.5 text-sm font-black text-slate-800">{warning.present_days}</dd></div><div className="rounded-xl bg-slate-50 px-3 py-2"><dt className="text-[10px] text-slate-500">{tr('أيام الغياب','Days absent')}</dt><dd className="mt-0.5 text-sm font-black text-slate-800">{warning.absent_days}</dd></div><div className="rounded-xl bg-slate-50 px-3 py-2"><dt className="text-[10px] text-slate-500">{tr('غياب بعذر','Excused days')}</dt><dd className="mt-0.5 text-sm font-black text-slate-800">{warning.excused_days}</dd></div><div className="rounded-xl bg-slate-50 px-3 py-2"><dt className="text-[10px] text-slate-500">{tr('أيام التأخر','Late days')}</dt><dd className="mt-0.5 text-sm font-black text-slate-800">{warning.late_days}</dd></div></dl>
+              {warning.excuse_reasons?.length>0&&<details className="rounded-xl border border-slate-200 px-3 py-2"><summary className="cursor-pointer text-xs font-bold text-slate-700">{tr('تفاصيل الأعذار وملاحظات الغياب','Excuses and absence notes')} ({warning.excuse_reasons.length})</summary><ul className="mt-2 space-y-2 border-t border-slate-100 pt-2">{warning.excuse_reasons.map((item,index)=><li key={`${item.date}-${index}`} className="text-[11px] leading-5 text-slate-600"><bdi className="font-bold">{shortDate(item.date,ar)}</bdi> · {item.status==='excused'?tr('بعذر','Excused'):tr('غياب','Absent')}{item.lecture_title?` · ${item.lecture_title}`:''} · {item.reason}</li>)}</ul></details>}
+            </article>;
+          })}</div>}
+        </section>}
       </>}
     </>}
     <Modal isOpen={Boolean(selection)} onClose={() => setSelection(null)} title={selection ? `${ar ? selection.student.full_name_ar : selection.student.full_name_en || selection.student.full_name_ar} · ${tr('الأسبوع', 'Week')} ${selection.week.number}` : ''} maxWidth="lg">{selection && <WeekDetails selection={selection} ar={ar} tr={tr} />}</Modal>
@@ -133,7 +147,11 @@ function RotationMatrix({
           <th className="hidden sm:table-cell sm:sticky end-0 z-10 min-w-[74px] border-b border-slate-200 bg-teal-50 p-2 text-center">{tr('مجموع الغياب', 'Total absent')}</th>
         </tr></thead>
         <tbody>{students.map(student => {
-          const absenceTotal = new Set(rotation.weeks.flatMap(week => week.students.find(row => row.student_id === student.id)?.days.filter(day => day.status === 'absent').map(occurrenceKey) ?? [])).size;
+          const absenceTotal = new Set(rotation.weeks.flatMap(week => {
+            const days=week.students.find(row => row.student_id === student.id)?.days??[];
+            const byDate=new Map<string,Day[]>();for(const day of days)byDate.set(day.date,[...(byDate.get(day.date)??[]),day]);
+            return [...byDate].filter(([,items])=>statusForDay(items)==='absent').map(([date])=>date);
+          })).size;
           return <tr key={student.id} className="border-b border-slate-100 last:border-0">
             <th className="sticky start-0 z-10 border-e border-slate-200 bg-white p-2 text-start font-normal">
               <div className="flex items-center gap-2"><SupervisorStudentPhoto student={student} ar={ar} />
@@ -159,7 +177,8 @@ function WeekCell({ row, week, student, course, ar, tr, onSelect }: {
   tr: (a: string, e: string) => string; onSelect: (selection: Selection) => void;
 }) {
   const { t } = useI18n();
-  const count = (status: Day['status']) => new Set(row.days.filter(day => day.status === status).map(occurrenceKey)).size;
+  const byDate=new Map<string,Day[]>();for(const day of row.days)byDate.set(day.date,[...(byDate.get(day.date)??[]),day]);
+  const count = (status: Day['status']) => [...byDate.values()].filter(days=>statusForDay(days)===status).length;
   const field = row.days.flatMap(day=>day.field_observations||[]);
   const hasRecorded = row.days.some(day => day.status) || field.length>0;
   const upcoming = row.days.length > 0 && row.days.every(day => !day.status && day.date > new Intl.DateTimeFormat('en-CA', {timeZone:'Asia/Hebron'}).format(new Date()));
@@ -195,29 +214,34 @@ function WeekDetails({ selection, ar, tr }: {
         ? tr('يوجد تكليف، لكن لا يوجد يوم مطابق في جدول دوام المشرف لهذا الأسبوع.', 'The assignment exists, but the supervisor has no matching availability this week.')
         : tr('لا توجد أيام مجدولة أو مرصودة لهذا الأسبوع.', 'No scheduled or recorded days this week.');
 
+  const byDate=new Map<string,Day[]>();for(const day of row.days)byDate.set(day.date,[...(byDate.get(day.date)??[]),day]);
+  const dateGroups=[...byDate].sort(([a],[b])=>a.localeCompare(b));
   return <div className="space-y-3 text-xs">
     <p className="text-slate-500">{nameOf(course, ar) || week.courses?.map(c=>nameOf(c,ar)).join(' · ')} · {shortDate(week.start_date, ar)}–{shortDate(week.end_date, ar)}</p>
-    {row.schedule_issue && row.days.length>0 && <p className="rounded-xl bg-amber-50 p-3 text-amber-900">{issue}</p>}
-    {!row.days.length ? <p className="rounded-xl bg-amber-50 p-4 text-amber-900">{issue}</p> : row.days.map((day, index) => {
-      const isFuture = !day.status && day.date > new Date().toISOString().slice(0, 10);
-      const status = day.record_type==='field' ? t('attendanceRegister.independentField') : day.pending_approval ? t('attendanceRegister.pendingApproval') : isFuture ? tr('لم يحن موعده', 'Upcoming') : statusOf(day.status, tr);
-      const qrState = day.qr_session?.state === 'finalized' ? tr('معتمدة', 'Finalized')
-        : day.qr_session?.state === 'check_in_open' ? tr('الدخول مفتوح', 'Check-in open')
-          : day.qr_session?.state === 'check_in_closed' ? tr('الدخول مغلق', 'Check-in closed')
-            : day.qr_session?.state === 'check_out_open' ? tr('الخروج مفتوح', 'Check-out open') : null;
-      return <article key={`${day.date}-${index}`} className="rounded-xl border border-slate-200 p-3">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <b className="text-slate-900">{new Intl.DateTimeFormat(ar ? 'ar-PS' : 'en-GB', { weekday: 'long' }).format(new Date(`${day.date}T12:00:00`))} · {shortDate(day.date, ar)}</b>
-          <span className={`rounded-full px-2 py-1 font-bold ${day.status === 'absent' ? 'bg-rose-50 text-rose-700' : day.status === 'late' ? 'bg-amber-50 text-amber-700' : day.status ? 'bg-teal-50 text-teal-800' : 'bg-slate-100 text-slate-600'}`}>{status}</span>
-        </div>
-        <p className="mt-2 text-slate-600">{day.lecture_title ? `${tr('محاضرة الجامعة', 'University lecture')}: ${day.lecture_title} · ` : ''}{nameOf(day.training_site, ar) || tr('موقع غير محدد', 'Site not specified')} · {ar ? day.supervisor?.full_name_ar : day.supervisor?.full_name_en || day.supervisor?.full_name_ar || tr('مشرف غير محدد', 'Supervisor not specified')}</p>
-        {(day.check_in_at || day.check_out_at) && <p className="mt-1 text-slate-500">{tr('الدخول', 'Check-in')}: {shortTime(day.check_in_at, ar)} · {tr('الخروج', 'Check-out')}: {shortTime(day.check_out_at, ar)}{day.is_incomplete ? ` · ${tr('الخروج غير مسجل', 'Missing check-out')}` : ''}</p>}
-        {qrState && <p className="mt-1 text-slate-500">QR · {qrState}</p>}
-        {day.note && <p className="mt-2 whitespace-pre-wrap rounded-lg bg-amber-50 p-2 text-amber-900">{tr('ملاحظة المشرف', 'Supervisor note')}: {day.note}</p>}
-        {day.recorded_by && <p className="mt-1 text-slate-400">{tr('سجله', 'Recorded by')} {day.recorded_by}</p>}
-        {day.field_observations?.map(observation=><div key={observation.id} className={`mt-2 rounded-lg border p-3 text-xs leading-6 ${day.field_conflict?'border-amber-200 bg-amber-50':'border-indigo-100 bg-indigo-50'}`}><b>{t('attendanceRegister.fieldVisit')}: {statusOf(observation.status,tr)}</b><p>{observation.recorded_by} · <bdi>{observation.reference}</bdi></p>{day.field_conflict&&<p className="font-bold text-amber-900">{t('attendanceRegister.difference')}</p>}</div>)}
-        {day.record_type!=='field' && <AttendanceAbsenceNotes key={`${day.record_type}-${day.record_id}`} day={{...day,record_type:day.record_type}} />}
-      </article>;
+    {row.schedule_issue && row.days.length>0 && <p className="rounded-xl bg-slate-50 p-3 text-slate-700">{issue}</p>}
+    {!dateGroups.length ? <p className="rounded-xl bg-slate-50 p-4 text-slate-700">{issue}</p> : dateGroups.map(([date,days])=>{
+      const universityCount=days.filter(day=>day.record_type==='university').length;
+      const dayStatus=statusForDay(days);
+      return <section key={date} className="overflow-hidden rounded-xl border border-slate-200">
+        <header className="flex flex-wrap items-center justify-between gap-2 bg-slate-50 px-3 py-2.5"><b className="text-slate-900">{new Intl.DateTimeFormat(ar?'ar-PS':'en-GB',{weekday:'long'}).format(new Date(`${date}T12:00:00`))} · {shortDate(date,ar)}</b><div className="flex items-center gap-2">{universityCount>0&&<span className="text-[10px] text-slate-500">{universityCount} {tr('محاضرات جامعة','university lectures')}</span>}<span className="rounded-full bg-white px-2 py-1 text-[10px] font-bold text-slate-700">{statusOf(dayStatus,tr)}</span></div></header>
+        <div className="divide-y divide-slate-100">{days.map((day,index)=><AttendanceDayDetail key={`${day.record_type}-${day.record_id??day.lecture_id??index}`} day={day} ar={ar} tr={tr} t={t}/>)}</div>
+      </section>;
     })}
+  </div>;
+}
+
+function AttendanceDayDetail({day,ar,tr,t}:{day:Day;ar:boolean;tr:(a:string,e:string)=>string;t:(key:string)=>string}){
+  const isFuture=!day.status&&day.date>new Date().toISOString().slice(0,10);
+  const status=day.record_type==='field'?t('attendanceRegister.independentField'):day.pending_approval?t('attendanceRegister.pendingApproval'):isFuture?tr('لم يحن موعده','Upcoming'):statusOf(day.status,tr);
+  const qrState=day.qr_session?.state==='finalized'?tr('معتمدة','Finalized'):day.qr_session?.state==='check_in_open'?tr('الدخول مفتوح','Check-in open'):day.qr_session?.state==='check_in_closed'?tr('الدخول مغلق','Check-in closed'):day.qr_session?.state==='check_out_open'?tr('الخروج مفتوح','Check-out open'):null;
+  return <div className="p-3">
+    <div className="flex flex-wrap items-start justify-between gap-2"><div className="min-w-0"><b className="text-slate-800">{day.lecture_title?`${tr('محاضرة الجامعة','University lecture')}: ${day.lecture_title}`:nameOf(day.training_site,ar)||tr('موقع غير محدد','Site not specified')}</b>{day.starts_at&&<span className="ms-2 text-[10px] text-slate-500">{day.starts_at.slice(0,5)}</span>}</div><span className={`rounded-full px-2 py-1 text-[10px] font-bold ${day.status==='absent'?'bg-slate-100 text-slate-800':day.status==='late'?'bg-slate-100 text-slate-700':day.status?'bg-slate-100 text-slate-700':'bg-white text-slate-500'}`}>{status}</span></div>
+    {day.record_type!=='university'&&<p className="mt-1 text-[11px] text-slate-500">{ar?day.supervisor?.full_name_ar:day.supervisor?.full_name_en||day.supervisor?.full_name_ar||tr('مشرف غير محدد','Supervisor not specified')}</p>}
+    {(day.check_in_at||day.check_out_at)&&<p className="mt-1 text-[11px] text-slate-500">{tr('الدخول','Check-in')}: {shortTime(day.check_in_at,ar)} · {tr('الخروج','Check-out')}: {shortTime(day.check_out_at,ar)}{day.is_incomplete?` · ${tr('الخروج غير مسجل','Missing check-out')}`:''}</p>}
+    {qrState&&<p className="mt-1 text-[11px] text-slate-500">QR · {qrState}</p>}
+    {day.note&&<p className="mt-2 whitespace-pre-wrap rounded-lg bg-slate-50 p-2 text-[11px] text-slate-700">{tr('ملاحظة','Note')}: {day.note}</p>}
+    {day.recorded_by&&<p className="mt-1 text-[10px] text-slate-400">{tr('سجله','Recorded by')} {day.recorded_by}</p>}
+    {day.field_observations?.map(observation=><div key={observation.id} className="mt-2 rounded-lg border border-slate-200 bg-slate-50 p-3 text-xs leading-6 text-slate-700"><b>{t('attendanceRegister.fieldVisit')}: {statusOf(observation.status,tr)}</b><p>{observation.recorded_by} · <bdi>{observation.reference}</bdi></p>{day.field_conflict&&<p className="font-bold">{t('attendanceRegister.difference')}</p>}</div>)}
+    {day.record_type!=='field'&&<AttendanceAbsenceNotes key={`${day.record_type}-${day.record_id}`} day={{...day,record_type:day.record_type}}/>}
   </div>;
 }

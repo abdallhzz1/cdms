@@ -221,7 +221,7 @@ function FinalOsceTable({courses, students, label, ar}: {courses: FinalOsceCours
           </tr></thead>
           <tbody>{roster.map(student => <tr key={student.id}>
             <th scope="row" className="sticky start-0 z-10 border-e border-t border-slate-200 bg-white px-2 py-3 text-start font-normal sm:px-3">
-              <div className="flex items-center gap-1.5 sm:gap-2"><ProfilePhotoLightbox photoUrl={student.photo_url} name={studentName(student, ar)} subtitle={student.university_number} enlargeLabel={tr('تكبير صورة الطالب', 'Enlarge student photo')} size="sm" shape="circle" />
+              <div className="flex items-center gap-1.5 sm:gap-2"><ProfilePhotoLightbox photoUrl={student.photo_url} name={studentName(student, ar)} subtitle={student.university_number} enlargeLabel={tr('عرض صورة الطالب وخياراته', 'View student photo and actions')} profileHref={`/students/${student.id}`} profileLabel={tr('فتح ملف الطالب', 'Open student profile')} noPhotoLabel={tr('لا توجد صورة محفوظة لهذا الطالب.', 'No photo is saved for this student.')} size="sm" shape="circle" />
                 <div className="min-w-0 flex-1"><span className="block break-words text-[11px] font-bold leading-[1.6] text-slate-900 sm:text-xs">{studentName(student, ar)}</span><span dir="ltr" className={`mt-0.5 block break-all font-mono text-[9px] text-slate-500 sm:text-[10px] ${ar ? 'text-right' : 'text-left'}`}>{student.university_number}</span></div>
               </div>
             </th>
@@ -273,7 +273,7 @@ function FinalOsceReview({ courses, ar }: { courses: FinalOsceCourse[]; ar: bool
         <span className="rounded-lg bg-teal-50 px-2.5 py-1.5 text-[11px] font-bold text-teal-800">{course.recorded_count}/{course.student_count} {tr('علامة مُدخلة', 'recorded')}</span>
       </header>
       <div className="divide-y divide-slate-100">{course.students.map(row => <div key={`${row.student.id}:${row.mini_entry?.assignment_id ?? ''}`} className="flex min-w-0 items-center gap-3 px-3 py-3 sm:px-4">
-        <ProfilePhotoLightbox photoUrl={row.student.photo_url} name={studentName(row.student, ar)} subtitle={row.student.university_number} enlargeLabel={tr('تكبير صورة الطالب', 'Enlarge student photo')} size="sm" shape="circle" />
+        <ProfilePhotoLightbox photoUrl={row.student.photo_url} name={studentName(row.student, ar)} subtitle={row.student.university_number} enlargeLabel={tr('عرض صورة الطالب وخياراته', 'View student photo and actions')} profileHref={`/students/${row.student.id}`} profileLabel={tr('فتح ملف الطالب', 'Open student profile')} noPhotoLabel={tr('لا توجد صورة محفوظة لهذا الطالب.', 'No photo is saved for this student.')} size="sm" shape="circle" />
         <div className="min-w-0 flex-1"><p className="break-words text-xs font-bold text-slate-900">{studentName(row.student, ar)}</p><p dir="ltr" className={`mt-0.5 font-mono text-[10px] text-slate-500 ${ar ? 'text-right' : 'text-left'}`}>{row.student.university_number}</p>
           {row.osce_score !== null && <p className="mt-1 text-[10px] text-slate-500">{row.recorded_by ? `${row.mini_entry ? tr('المشرف:', 'Supervisor:') : tr('سجّلها:', 'Recorded by:')} ${row.recorded_by.name}${row.grade_status ? ' · ' : ''}` : ''}{row.grade_status ? `${tr('حالة الكشف:', 'Grade sheet:')} ${statusLabel(row.grade_status, ar)}` : ''}</p>}
         </div>
@@ -285,6 +285,7 @@ function FinalOsceReview({ courses, ar }: { courses: FinalOsceCourse[]; ar: bool
 
 function AssessmentWeekTable({ students, rotations, ar, label, periodKey }: { students: Student[]; rotations: ReviewRotation[]; ar: boolean; label: string; periodKey: string | null }) {
   const { t } = useI18n();
+  const tr = (arabic: string, english: string) => ar ? arabic : english;
   const { can } = useAuth();
   const queryClient = useQueryClient();
   const matrixRef = useRef<HTMLDivElement>(null);
@@ -368,7 +369,7 @@ function AssessmentWeekTable({ students, rotations, ar, label, periodKey }: { st
           </th>)}</tr>}</thead>
         <tbody>{roster.map(student => <tr key={student.id}>
           <th scope="row" className={`${studentColumn} border-t border-slate-200 font-normal`}>
-            <div className="flex items-center gap-1.5 sm:gap-2"><ProfilePhotoLightbox photoUrl={student.photo_url} name={studentName(student, ar)} subtitle={student.university_number} enlargeLabel={t('assessments.matrix.enlargePhoto')} size="sm" shape="circle" />
+            <div className="flex items-center gap-1.5 sm:gap-2"><ProfilePhotoLightbox photoUrl={student.photo_url} name={studentName(student, ar)} subtitle={student.university_number} enlargeLabel={tr('عرض صورة الطالب وخياراته', 'View student photo and actions')} profileHref={`/students/${student.id}`} profileLabel={tr('فتح ملف الطالب', 'Open student profile')} noPhotoLabel={tr('لا توجد صورة محفوظة لهذا الطالب.', 'No photo is saved for this student.')} size="sm" shape="circle" />
               <div className="min-w-0 flex-1"><span className="block break-words text-[11px] font-bold leading-[1.6] text-slate-900 sm:text-xs">{studentName(student, ar)}</span><span dir="ltr" className={`mt-0.5 block break-all font-mono text-[9px] text-slate-500 sm:text-[10px] ${ar ? 'text-right' : 'text-left'}`}>{student.university_number}</span></div>
             </div>
           </th>
