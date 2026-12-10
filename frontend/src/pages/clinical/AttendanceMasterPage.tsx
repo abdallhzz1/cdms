@@ -227,32 +227,46 @@ function WeekDetails({ selection, ar, tr }: {
 
   const byDate=new Map<string,Day[]>();for(const day of row.days)byDate.set(day.date,[...(byDate.get(day.date)??[]),day]);
   const dateGroups=[...byDate].sort(([a],[b])=>a.localeCompare(b));
-  return <div className="space-y-3 text-xs">
-    <p className="text-slate-500">{nameOf(course, ar) || week.courses?.map(c=>nameOf(c,ar)).join(' · ')} · {shortDate(week.start_date, ar)}–{shortDate(week.end_date, ar)}</p>
-    {row.schedule_issue && row.days.length>0 && <p className="rounded-xl bg-slate-50 p-3 text-slate-700">{issue}</p>}
-    {!dateGroups.length ? <p className="rounded-xl bg-slate-50 p-4 text-slate-700">{issue}</p> : dateGroups.map(([date,days])=>{
+  const dailyStatuses=dateGroups.map(([,days])=>statusForDay(days));
+  const totals=(['present','absent','excused','late'] as Day['status'][]).map(status=>({status,count:dailyStatuses.filter(item=>item===status).length}));
+  return <div className="space-y-4 text-sm">
+    <header className="rounded-xl bg-slate-50 p-3"><p className="font-bold text-slate-900">{nameOf(course, ar) || week.courses?.map(c=>nameOf(c,ar)).join(' · ')}</p><p className="mt-1 text-xs text-slate-500">{tr('الأسبوع','Week')} {week.number} · <bdi>{shortDate(week.start_date, ar)}–{shortDate(week.end_date, ar)}</bdi></p></header>
+    <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">{totals.map(({status,count})=><div key={status} className={`rounded-lg px-3 py-2 ${attendanceStatusClass(status)}`}><p className="text-[10px] font-medium">{statusOf(status as Day['status'],tr)}</p><b className="mt-0.5 block text-base">{count}</b></div>)}</div>
+    {row.schedule_issue && row.days.length>0 && <p className="rounded-xl border border-slate-200 bg-white p-3 text-xs leading-5 text-slate-600">{issue}</p>}
+    {!dateGroups.length ? <p className="rounded-xl border border-slate-200 bg-white p-4 text-center text-xs leading-6 text-slate-600">{issue}</p> : <div className="space-y-3">{dateGroups.map(([date,days])=>{
       const universityCount=days.filter(day=>day.record_type==='university').length;
       const dayStatus=statusForDay(days);
-      return <section key={date} className="overflow-hidden rounded-xl border border-slate-200">
-        <header className="flex flex-wrap items-center justify-between gap-2 bg-slate-50 px-3 py-2.5"><b className="text-slate-900">{new Intl.DateTimeFormat(ar?'ar-PS':'en-GB',{weekday:'long'}).format(new Date(`${date}T12:00:00`))} · {shortDate(date,ar)}</b><div className="flex items-center gap-2">{universityCount>0&&<span className="text-[10px] text-slate-500">{universityCount} {tr('محاضرات جامعة','university lectures')}</span>}<span className="rounded-full bg-white px-2 py-1 text-[10px] font-bold text-slate-700">{statusOf(dayStatus,tr)}</span></div></header>
+      return <section key={date} className="overflow-hidden rounded-xl border border-slate-200 bg-white">
+        <header className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 px-3 py-2.5"><div><b className="text-sm text-slate-900">{new Intl.DateTimeFormat(ar?'ar-PS':'en-GB',{weekday:'long'}).format(new Date(`${date}T12:00:00`))}</b><span className="ms-2 text-xs text-slate-500"><bdi>{shortDate(date,ar)}</bdi></span></div><div className="flex items-center gap-2">{universityCount>0&&<span className="text-[10px] text-slate-500">{universityCount} {tr('محاضرات جامعة','university lectures')}</span>}<span className={`rounded-full px-2.5 py-1 text-[10px] font-bold ${attendanceStatusClass(dayStatus)}`}>{statusOf(dayStatus,tr)}</span></div></header>
         <div className="divide-y divide-slate-100">{days.map((day,index)=><AttendanceDayDetail key={`${day.record_type}-${day.record_id??day.lecture_id??index}`} day={day} ar={ar} tr={tr} t={t}/>)}</div>
       </section>;
-    })}
+    })}</div>}
   </div>;
 }
 
+function attendanceStatusClass(status: Day['status']) {
+  return status==='present'?'bg-emerald-50 text-emerald-800':status==='absent'?'bg-rose-50 text-rose-800':status==='excused'?'bg-sky-50 text-sky-800':status==='late'?'bg-amber-50 text-amber-800':'bg-slate-100 text-slate-600';
+}
+
 function AttendanceDayDetail({day,ar,tr,t}:{day:Day;ar:boolean;tr:(a:string,e:string)=>string;t:(key:string)=>string}){
-  const isFuture=!day.status&&day.date>new Date().toISOString().slice(0,10);
-  const status=day.record_type==='field'?t('attendanceRegister.independentField'):day.pending_approval?t('attendanceRegister.pendingApproval'):isFuture?tr('لم يحن موعده','Upcoming'):statusOf(day.status,tr);
+  const today=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Hebron'}).format(new Date());
+  const isFuture=!day.status&&day.date>today;
+  const fieldStatus=day.field_observations?.[0]?.status;
+  const status=day.pending_approval?t('attendanceRegister.pendingApproval'):isFuture?tr('لم يحن موعده','Upcoming'):day.record_type==='field'&&fieldStatus?statusOf(fieldStatus,tr):statusOf(day.status,tr);
+  const effectiveStatus=day.record_type==='field'&&fieldStatus?fieldStatus:day.status;
+  const badgeClass=day.pending_approval?'bg-amber-50 text-amber-800':attendanceStatusClass(effectiveStatus);
   const qrState=day.qr_session?.state==='finalized'?tr('معتمدة','Finalized'):day.qr_session?.state==='check_in_open'?tr('الدخول مفتوح','Check-in open'):day.qr_session?.state==='check_in_closed'?tr('الدخول مغلق','Check-in closed'):day.qr_session?.state==='check_out_open'?tr('الخروج مفتوح','Check-out open'):null;
-  return <div className="p-3">
-    <div className="flex flex-wrap items-start justify-between gap-2"><div className="min-w-0"><b className="text-slate-800">{day.lecture_title?`${tr('محاضرة الجامعة','University lecture')}: ${day.lecture_title}`:nameOf(day.training_site,ar)||tr('موقع غير محدد','Site not specified')}</b>{day.starts_at&&<span className="ms-2 text-[10px] text-slate-500">{day.starts_at.slice(0,5)}</span>}</div><span className={`rounded-full px-2 py-1 text-[10px] font-bold ${day.status==='absent'?'bg-slate-100 text-slate-800':day.status==='late'?'bg-slate-100 text-slate-700':day.status?'bg-slate-100 text-slate-700':'bg-white text-slate-500'}`}>{status}</span></div>
-    {day.record_type!=='university'&&<p className="mt-1 text-[11px] text-slate-500">{ar?day.supervisor?.full_name_ar:day.supervisor?.full_name_en||day.supervisor?.full_name_ar||tr('مشرف غير محدد','Supervisor not specified')}</p>}
-    {(day.check_in_at||day.check_out_at)&&<p className="mt-1 text-[11px] text-slate-500">{tr('الدخول','Check-in')}: {shortTime(day.check_in_at,ar)} · {tr('الخروج','Check-out')}: {shortTime(day.check_out_at,ar)}{day.is_incomplete?` · ${tr('الخروج غير مسجل','Missing check-out')}`:''}</p>}
-    {qrState&&<p className="mt-1 text-[11px] text-slate-500">QR · {qrState}</p>}
-    {day.note&&<p className="mt-2 whitespace-pre-wrap rounded-lg bg-slate-50 p-2 text-[11px] text-slate-700">{tr('ملاحظة','Note')}: {day.note}</p>}
-    {day.recorded_by&&<p className="mt-1 text-[10px] text-slate-400">{tr('سجله','Recorded by')} {day.recorded_by}</p>}
-    {day.field_observations?.map(observation=><div key={observation.id} className="mt-2 rounded-lg border border-slate-200 bg-slate-50 p-3 text-xs leading-6 text-slate-700"><b>{t('attendanceRegister.fieldVisit')}: {statusOf(observation.status,tr)}</b><p>{observation.recorded_by} · <bdi>{observation.reference}</bdi></p>{day.field_conflict&&<p className="font-bold">{t('attendanceRegister.difference')}</p>}</div>)}
+  return <div className="flex gap-3 p-3">
+    <span aria-hidden="true" className={`mt-1 h-2.5 w-2.5 shrink-0 rounded-full ${day.pending_approval?'bg-amber-500':effectiveStatus==='present'?'bg-emerald-500':effectiveStatus==='absent'?'bg-rose-500':effectiveStatus==='excused'?'bg-sky-500':effectiveStatus==='late'?'bg-amber-500':'bg-slate-300'}`} />
+    <div className="min-w-0 flex-1">
+      <div className="flex flex-wrap items-start justify-between gap-2"><div className="min-w-0"><p className="text-sm font-bold text-slate-800">{day.lecture_title?day.lecture_title:nameOf(day.training_site,ar)||tr('موقع غير محدد','Site not specified')}</p><p className="mt-1 text-[10px] text-slate-500">{day.record_type==='university'?tr('محاضرة جامعة','University lecture'):day.record_type==='field'?tr('رصد جولة ميدانية','Field visit observation'):tr('دوام سريري','Clinical attendance')}{day.starts_at?` · ${day.starts_at.slice(0,5)}`:''}</p></div><span className={`shrink-0 rounded-full px-2.5 py-1 text-[10px] font-bold ${badgeClass}`}>{status}</span></div>
+      {day.record_type!=='university'&&day.record_type!=='field'&&<p className="mt-1 text-[10px] text-slate-500">{ar?day.supervisor?.full_name_ar:day.supervisor?.full_name_en||day.supervisor?.full_name_ar||tr('مشرف غير محدد','Supervisor not specified')}</p>}
+      {(day.check_in_at||day.check_out_at)&&<p className="mt-1 text-[10px] text-slate-500">{tr('الدخول','Check-in')}: {shortTime(day.check_in_at,ar)} · {tr('الخروج','Check-out')}: {shortTime(day.check_out_at,ar)}{day.is_incomplete?` · ${tr('الخروج غير مسجل','Missing check-out')}`:''}</p>}
+      {qrState&&<p className="mt-1 text-[10px] text-slate-500">QR · {qrState}</p>}
+      {day.note&&<p className="mt-2 whitespace-pre-wrap rounded-lg bg-slate-50 p-2 text-[11px] leading-5 text-slate-700">{tr('ملاحظة','Note')}: {day.note}</p>}
+      {day.recorded_by&&<p className="mt-1 text-[10px] text-slate-400">{tr('سجله','Recorded by')} {day.recorded_by}</p>}
+      {day.field_observations?.map(observation=><div key={observation.id} className="mt-2 rounded-lg bg-violet-50 p-2 text-[11px] leading-5 text-violet-900"><b>{t('attendanceRegister.fieldVisit')}: {statusOf(observation.status,tr)}</b><p>{observation.recorded_by} · <bdi>{observation.reference}</bdi></p>{day.field_conflict&&<p className="font-bold">{t('attendanceRegister.difference')}</p>}</div>)}
+    </div>
     {day.record_type!=='field'&&<AttendanceAbsenceNotes key={`${day.record_type}-${day.record_id}`} day={{...day,record_type:day.record_type}}/>}
   </div>;
 }

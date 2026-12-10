@@ -7,6 +7,7 @@ use App\Http\Responses\ApiResponse;
 use App\Models\AttendanceRecord;
 use App\Models\ClinicalQrAttendanceSession;
 use App\Models\ClinicalSession;
+use App\Models\ClinicalFieldAttendanceObservation;
 use App\Models\ClinicalUniversityAttendanceRecord;
 use App\Models\ClinicalUniversityLecture;
 use App\Models\Student;
@@ -111,6 +112,113 @@ class AttendanceRecordController extends Controller
         }
 
         return ApiResponse::success($records->items(), null, $pagination);
+    }
+
+    public function studentHistory(Request $request, Student $student): JsonResponse
+    {
+        abort_unless($this->applyStudentAccessScope(Student::query())->whereKey($student->id)->exists(), 404);
+
+        $user = $request->user();
+        $roles = $user?->roles()->pluck('code') ?? collect();
+        $departmentId = $this->getClinicalOperationsDepartmentId();
+        $assignments = app(DepartmentHeadCourseScope::class)->assignments(StudentClinicalAssignment::query())
+            ->where('student_id', $student->id)
+            ->whereHas('distributionVersion', fn ($version) => $version->where('status', 'published'))
+            ->whereHas('rotationBlock.rotation.course')
+            ->with([
+                'studentSubgroup.group:id,name,academic_year_id,academic_level',
+                'rotationBlock:id,rotation_id,from_week,to_week',
+                'rotationBlock.rotation:id,academic_year_id,course_id,clinical_period_id,name,start_date',
+                'rotationBlock.rotation.course:id,code,name_ar,name_en',
+                'rotationBlock.rotation.academicYear:id,code',
+                'rotationBlock.rotation.clinicalPeriod:id,name_ar,name_en,sequence',
+                'trainingSite:id,name_ar,name_en',
+                'distributionVersion.breaks',
+            ]);
+        if ($departmentId) {
+            $assignments->where('department_id', $departmentId);
+        }
+        if ($this->isSupervisorOnly($roles)) {
+            $assignments->where('supervisor_id', $user?->person?->id ?: 0);
+        }
+        $assignments = $assignments->get();
+        $rotationIds = $assignments->pluck('rotationBlock.rotation_id')->filter()->unique()->values();
+        $subgroupIds = $assignments->pluck('student_subgroup_id')->filter()->unique()->values();
+        $groupIds = $assignments->pluck('studentSubgroup.group.id')->filter()->unique()->values();
+
+        $clinicalQuery = app(DepartmentHeadCourseScope::class)->throughRotation(
+            AttendanceRecord::query(), 'session.rotationBlock.rotation'
+        )->where('student_id', $student->id)
+            ->whereHas('session.rotationBlock', fn ($block) => $block->whereIn('rotation_id', $rotationIds))
+            ->whereIn('student_id', $this->applyStudentAccessScope(Student::query())->select('students.id'))
+            ->with(['session:id,rotation_block_id,training_site_id,session_date,title', 'session.trainingSite:id,name_ar,name_en',
+                'session.rotationBlock.rotation:id,course_id,clinical_period_id,academic_year_id',
+                'session.rotationBlock.rotation.course:id,code,name_ar,name_en',
+                'session.rotationBlock.rotation.clinicalPeriod:id,name_ar,name_en,sequence',
+                'session.rotationBlock.rotation.academicYear:id,code']);
+        if ($departmentId) {
+            $clinicalQuery->whereHas('session.rotationBlock', fn ($block) => $block->where('department_id', $departmentId));
+        }
+        $clinical = $clinicalQuery->orderByDesc(ClinicalSession::select('session_date')->whereColumn('clinical_sessions.id', 'attendance_records.clinical_session_id'))
+            ->get()->map(fn (AttendanceRecord $record) => [
+                'id' => 'clinical-'.$record->id, 'source' => 'clinical', 'date' => $record->session?->session_date?->toDateString(),
+                'status' => $record->status, 'title' => $record->session?->title, 'course' => $record->session?->rotationBlock?->rotation?->course,
+                'clinical_period' => $record->session?->rotationBlock?->rotation?->clinicalPeriod,
+                'academic_year' => $record->session?->rotationBlock?->rotation?->academicYear,
+                'location' => $record->session?->trainingSite, 'note' => $record->excuse_note,
+                'check_in_at' => $record->check_in_at?->toIso8601String(), 'check_out_at' => $record->check_out_at?->toIso8601String(),
+            ]);
+
+        $university = $groupIds->isEmpty() || $rotationIds->isEmpty() ? collect() : ClinicalUniversityAttendanceRecord::query()
+            ->where('student_id', $student->id)->whereNotNull('status')
+            ->whereHas('session', fn ($session) => $session->approved())
+            ->whereHas('session.lecture', fn ($lecture) => $lecture->whereIn('student_group_id', $groupIds))
+            ->with(['session:id,clinical_university_lecture_id,session_date', 'session.lecture:id,student_group_id,title,starts_at',
+                'session.lecture.group:id,academic_year_id,academic_level', 'session.lecture.supervisor:id,full_name_ar,full_name_en'])
+            ->get()->map(function (ClinicalUniversityAttendanceRecord $record) use ($assignments) {
+                $lecture = $record->session?->lecture;
+                $date = $record->session?->session_date?->toDateString();
+                $matching = $assignments->filter(function (StudentClinicalAssignment $assignment) use ($lecture, $date) {
+                    $rotation = $assignment->rotationBlock?->rotation;
+                    $block = $assignment->rotationBlock;
+                    if (! $rotation || ! $block || ! $lecture || ! $date
+                        || (int) $assignment->studentSubgroup?->student_group_id !== (int) $lecture->student_group_id
+                        || (int) $rotation->academic_year_id !== (int) $lecture->group?->academic_year_id) return false;
+                    $breaks = $assignment->distributionVersion?->breaks ?? [];
+                    if ($this->dateCalculator->isBreakDate($date, $breaks)) return false;
+                    $start = $this->dateCalculator->calculateClinicalBlockStartDate($rotation->start_date, (int) $block->from_week, $breaks);
+                    $end = $this->dateCalculator->calculateClinicalBlockEndDate($rotation->start_date, (int) $block->to_week, $breaks);
+                    return $date >= $start && $date <= $end;
+                })->values();
+                $matchingRotationIds = $matching->pluck('rotationBlock.rotation_id')->unique();
+                $rotation = $matchingRotationIds->count() === 1 ? $matching->first()?->rotationBlock?->rotation : null;
+                return [
+                    'id' => 'university-'.$record->id, 'source' => 'university', 'date' => $date,
+                    'status' => $record->status, 'title' => $lecture?->title, 'starts_at' => $lecture?->starts_at,
+                    'course' => $rotation?->course, 'clinical_period' => $rotation?->clinicalPeriod,
+                    'academic_year' => $rotation?->academicYear, 'location' => ['name_ar' => 'الجامعة', 'name_en' => 'University'],
+                    'note' => $record->excuse_note,
+                ];
+            });
+
+        $field = $subgroupIds->isEmpty() || $rotationIds->isEmpty() ? collect() : ClinicalFieldAttendanceObservation::query()
+            ->where('student_id', $student->id)->whereIn('student_subgroup_id', $subgroupIds)->whereIn('rotation_id', $rotationIds)
+            ->whereHas('form', fn ($form) => $form->whereNotNull('submitted_at')->whereColumn('clinical_field_forms.revision', 'clinical_field_attendance_observations.revision'))
+            ->with(['trainingSite:id,name_ar,name_en', 'form:id,reference_number,type', 'rotation.course:id,code,name_ar,name_en'])
+            ->orderByDesc('visit_date')->get()->map(fn (ClinicalFieldAttendanceObservation $observation) => [
+                'id' => 'field-'.$observation->id, 'source' => 'field', 'date' => $observation->visit_date?->toDateString(),
+                'status' => $observation->status, 'title' => null, 'course' => $observation->rotation?->course,
+                'location' => $observation->trainingSite, 'reference' => $observation->source_reference ?: $observation->form?->reference_number,
+            ]);
+
+        $items = $clinical->concat($university)->concat($field)->sortByDesc('date')->values();
+        $summary = collect(['clinical', 'university', 'field'])->mapWithKeys(fn (string $source) => [
+            $source => collect(AttendanceRecord::STATUSES)->mapWithKeys(fn (string $status) => [
+                $status => $items->where('source', $source)->where('status', $status)->count(),
+            ]),
+        ]);
+
+        return ApiResponse::success(['items' => $items, 'summary' => $summary, 'total' => $items->count()]);
     }
 
     public function options(Request $request): JsonResponse

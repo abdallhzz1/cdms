@@ -26,4 +26,9 @@ class ClinicalFieldAttendanceObservation extends Model
     {
         return $this->belongsTo(TrainingSite::class);
     }
+
+    public function rotation()
+    {
+        return $this->belongsTo(Rotation::class);
+    }
 }

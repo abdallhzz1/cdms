@@ -454,6 +454,7 @@ Route::prefix('v1')->name('api.v1.')->group(function () {
         Route::post('grade-entries/batch-withdraw-approval', [GradeEntryController::class, 'withdrawBatchApproval'])->middleware('permission.any:grades.approve,approvals.decide');
         Route::get('clinical-sessions', [ClinicalSessionController::class, 'index'])->middleware('permission:attendance.review');
         Route::get('attendance-records/options', [AttendanceRecordController::class, 'options'])->middleware('permission:attendance.review');
+        Route::get('attendance-records/student-history/{student}', [AttendanceRecordController::class, 'studentHistory'])->whereNumber('student')->middleware('permission:attendance.review');
         Route::get('attendance-records/groups', [AttendanceRecordController::class, 'groups'])->middleware('permission:attendance.review');
         Route::get('attendance-records/review-group', [AttendanceRecordController::class, 'reviewGroup'])->middleware('permission:attendance.review');
         Route::get('attendance-records/periods', [AttendanceRecordController::class, 'periods'])->middleware('permission:attendance.review');

@@ -52,9 +52,33 @@ export function StudentClinicalPanel({ studentId }: { studentId: string }) {
 
 export function StudentAttendancePanel({ studentId }: { studentId: string }) {
   const { locale } = useI18n(); const ar = locale === 'ar'; const [page, setPage] = useState(1);
-  const query = useQuery({ queryKey: ['student-attendance-records', studentId, page], queryFn: () => apiFetch<{ items: any[]; summary: Record<string, number>; pagination: { total: number; last_page: number } }>(`/attendance-records?student_id=${studentId}&page_payload=1&per_page=20&page=${page}`) });
-  const labels: Record<string, string> = { present: ar ? 'حاضر' : 'Present', absent: ar ? 'غائب' : 'Absent', late: ar ? 'متأخر' : 'Late', excused: ar ? 'بعذر' : 'Excused' };
-  return <section className={`${profileCard} space-y-4`}><h2 className="text-base font-bold">{ar ? 'سجل الحضور السريري' : 'Clinical attendance records'}</h2><p className="text-xs leading-6 text-slate-500">{ar ? 'سجلات التدريب في المراكز. الإحصائيات تشمل كل السجلات، وليست الصفحة الحالية فقط.' : 'Training-site attendance. Totals include all recorded sessions, not only this page.'}</p><ProfileDataState pending={query.isLoading} error={query.isError} retry={() => query.refetch()} />{query.data && !query.isError && <><dl className="grid grid-cols-2 gap-3 sm:grid-cols-4">{Object.entries(labels).map(([key, label]) => <div key={key} className={`rounded-xl p-3 ${key === 'absent' ? 'bg-red-50 text-red-800' : 'bg-slate-50 text-slate-700'}`}><dt className="text-xs">{label}</dt><dd className="mt-1 text-xl font-bold">{query.data.summary[key] ?? 0}</dd></div>)}</dl><div className="divide-y divide-slate-100">{query.data.items.map(item => <article key={item.id} className="flex flex-wrap items-center justify-between gap-3 py-4"><div className="min-w-0 text-sm"><p className="font-bold"><time dateTime={item.session?.session_date}>{dateLabel(item.session?.session_date, ar)}</time> {item.session?.title}</p><p className="mt-1 text-xs leading-6 text-slate-500">{named(item.session?.rotation_block?.rotation?.course, ar)} · {named(item.session?.training_site, ar)}</p></div><span className={`rounded-lg px-3 py-2 text-xs font-bold ${item.status === 'absent' ? 'bg-red-50 text-red-700' : 'bg-slate-50 text-slate-700'}`}>{labels[item.status] || item.status}</span></article>)}</div>{!query.data.items.length && <p className="py-4 text-center text-sm text-slate-500">{ar ? 'لا توجد سجلات حضور مدخلة.' : 'No attendance records entered.'}</p>}<Pages page={page} setPage={setPage} last={query.data.pagination.last_page} total={query.data.pagination.total} fetching={query.isFetching} /></>}</section>;
+  const query = useQuery({ queryKey: ['student-attendance-records', studentId], queryFn: () => apiFetch<{ items: any[]; summary: Record<string, Record<string, number>>; total: number }>(`/attendance-records/student-history/${studentId}`) });
+  const statuses = [
+    ['present', ar ? 'حاضر' : 'Present', 'bg-emerald-50 text-emerald-800'],
+    ['absent', ar ? 'غائب' : 'Absent', 'bg-rose-50 text-rose-800'],
+    ['excused', ar ? 'بعذر' : 'Excused', 'bg-sky-50 text-sky-800'],
+    ['late', ar ? 'متأخر' : 'Late', 'bg-amber-50 text-amber-800'],
+  ];
+  const sources = [
+    ['clinical', ar ? 'السريري' : 'Clinical', 'bg-teal-50'],
+    ['university', ar ? 'محاضرات الجامعة' : 'University lectures', 'bg-indigo-50'],
+    ['field', ar ? 'الجولات الميدانية' : 'Field visits', 'bg-violet-50'],
+  ];
+  const items = query.data?.items ?? [];
+  const pageSize = 20; const visibleItems = items.slice((page - 1) * pageSize, page * pageSize);
+  const sourceLabel = (source: string) => sources.find(([key]) => key === source)?.[1] || source;
+  const statusClass = (status: string) => statuses.find(([key]) => key === status)?.[2] || 'bg-slate-100 text-slate-700';
+  const statusLabel = (status: string) => statuses.find(([key]) => key === status)?.[1] || (ar ? 'لم يرصد' : 'Not recorded');
+  return <section className={`${profileCard} space-y-4`}>
+    <header><h2 className="text-base font-bold">{ar ? 'سجل الحضور والغياب' : 'Attendance and absence'}</h2><p className="mt-1 text-xs leading-6 text-slate-500">{ar ? 'يعرض السجل التدريبات السريرية ومحاضرات الجامعة وملاحظات الجولات الميدانية. الأعداد أدناه هي سجلات وليست أيامًا فريدة.' : 'Includes clinical sessions, university lectures and field visit observations. Counts below are records, not unique days.'}</p></header>
+    <ProfileDataState pending={query.isLoading} error={query.isError} retry={() => query.refetch()} />
+    {query.data && !query.isError && <>
+      <div className="grid gap-2 sm:grid-cols-3">{sources.map(([source,label,bg]) => <section key={source} className={`rounded-xl p-3 ${bg}`}><h3 className="text-xs font-black text-slate-800">{label}</h3><div className="mt-2 grid grid-cols-2 gap-x-3 gap-y-1">{statuses.map(([status,statusText]) => <p key={status} className="flex justify-between gap-2 text-[11px] text-slate-600"><span>{statusText}</span><bdi className="font-bold text-slate-800">{query.data.summary[source]?.[status] ?? 0}</bdi></p>)}</div></section>)}</div>
+      <div className="divide-y divide-slate-100">{visibleItems.map(item => <article key={item.id} className="flex flex-wrap items-start justify-between gap-3 py-4"><div className="min-w-0 flex-1"><div className="flex flex-wrap items-center gap-2"><time dateTime={item.date} className="text-xs font-bold text-slate-800">{dateLabel(item.date, ar)}</time><span className="rounded-full bg-slate-100 px-2 py-1 text-[10px] font-bold text-slate-600">{sourceLabel(item.source)}</span></div><p className="mt-1 text-sm font-bold leading-6">{item.title || (item.source === 'field' ? (ar ? 'رصد جولة ميدانية' : 'Field visit observation') : item.source === 'university' ? (ar ? 'محاضرة جامعة' : 'University lecture') : (ar ? 'دوام سريري' : 'Clinical attendance'))}</p><p className="mt-1 text-xs leading-6 text-slate-500">{named(item.course, ar)}{item.location ? ` · ${named(item.location, ar)}` : ''}{item.starts_at ? ` · ${String(item.starts_at).slice(0,5)}` : ''}{item.reference ? ` · ${ar ? 'مرجع' : 'Ref'} ${item.reference}` : ''}</p>{item.note && <p className="mt-2 rounded-lg bg-slate-50 p-2 text-xs leading-5 text-slate-600">{item.note}</p>}</div><span className={`shrink-0 rounded-lg px-3 py-2 text-xs font-bold ${statusClass(item.status)}`}>{statusLabel(item.status)}</span></article>)}</div>
+      {!items.length && <p className="py-4 text-center text-sm text-slate-500">{ar ? 'لا توجد سجلات حضور مدخلة.' : 'No attendance records entered.'}</p>}
+      {items.length > 0 && <Pages page={page} setPage={setPage} last={Math.max(1, Math.ceil(items.length / pageSize))} total={query.data.total} fetching={query.isFetching} />}
+    </>}
+  </section>;
 }
 
 export function StudentAdvisingSummary({ studentId }: { studentId: string }) {
