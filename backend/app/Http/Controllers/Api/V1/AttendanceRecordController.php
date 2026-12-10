@@ -210,8 +210,11 @@ class AttendanceRecordController extends Controller
 
     public function periods(Request $request): JsonResponse
     {
-        $request->validate(['student_group_id' => ['required', 'integer', 'exists:student_groups,id']]);
-        $assignments = $this->periodAssignments($request->integer('student_group_id'));
+        $request->validate([
+            'student_group_id' => ['required', 'integer', 'exists:student_groups,id'],
+            'student_subgroup_id' => ['nullable', 'integer', 'exists:student_subgroups,id'],
+        ]);
+        $assignments = $this->periodAssignments($request->integer('student_group_id'), $request->integer('student_subgroup_id') ?: null);
         abort_if($assignments->isEmpty(), 404);
 
         return ApiResponse::success(app(PeriodAttendanceRegister::class)->periods($assignments));
@@ -221,11 +224,12 @@ class AttendanceRecordController extends Controller
     {
         $request->validate(['student_group_id' => ['required', 'integer', 'exists:student_groups,id'], 'period_key' => ['required', 'string', 'max:80'],
             'student_subgroup_id' => ['nullable', 'integer', 'exists:student_subgroups,id']]);
-        $assignments = $this->periodAssignments($request->integer('student_group_id'));
+        $assignments = $this->periodAssignments($request->integer('student_group_id'), $request->integer('student_subgroup_id') ?: null);
         abort_if($assignments->isEmpty(), 404);
         $service = app(PeriodAttendanceRegister::class);
         $period = $service->periods($assignments)->firstWhere('key', $request->input('period_key'));
         abort_unless($period, 422, __('attendance_register.period_unavailable'));
+        $assignments = $assignments->filter(fn ($assignment) => in_array((int) $assignment->rotationBlock?->rotation_id, $period['rotation_ids'], true))->values();
 
         $reference = $assignments->firstWhere('id', $period['reference_assignment_id']);
         $rangeStart = $this->dateCalculator->calculateClinicalBlockStartDate($period['start_date'], 1, $reference?->distributionVersion?->breaks ?? []);
@@ -235,19 +239,23 @@ class AttendanceRecordController extends Controller
         return ApiResponse::success($service->build($assignments, json_decode(json_encode($this->reviewData($request, $period['rotation_ids'], false, [$rangeStart, $rangeEnd])), true), $period, $request->integer('student_subgroup_id') ?: null));
     }
 
-    private function periodAssignments(int $groupId)
+    private function periodAssignments(int $groupId, ?int $subgroupId = null)
     {
-        return $this->scopedCurrentAssignments()->whereHas('studentSubgroup', fn ($q) => $q->where('student_group_id', $groupId))
+        return $this->scopedCurrentAssignments()->whereHas('studentSubgroup', fn ($q) => $q->where('student_group_id', $groupId)->when($subgroupId, fn ($subgroups) => $subgroups->whereKey($subgroupId)))
             ->with(['studentSubgroup.group', 'rotationBlock.rotation.clinicalPeriod.levelDates', 'rotationBlock.rotation.academicYear', 'distributionVersion.breaks'])->get();
     }
 
     private function reviewData(Request $request, ?array $rotationIds = null, bool $includeUniversity = true, ?array $dateRange = null): array
     {
         $recordDateRange = $dateRange ? [Carbon::parse($dateRange[0])->startOfDay(), Carbon::parse($dateRange[1])->endOfDay()] : null;
-        $data = $request->validate(['student_group_id' => ['required', 'integer', 'exists:student_groups,id']]);
+        $data = $request->validate([
+            'student_group_id' => ['required', 'integer', 'exists:student_groups,id'],
+            'student_subgroup_id' => ['nullable', 'integer', 'exists:student_subgroups,id'],
+        ]);
         $groupId = (int) $data['student_group_id'];
+        $subgroupId = isset($data['student_subgroup_id']) ? (int) $data['student_subgroup_id'] : null;
         $assignments = $this->scopedCurrentAssignments()
-            ->whereHas('studentSubgroup', fn ($query) => $query->where('student_group_id', $groupId))
+            ->whereHas('studentSubgroup', fn ($query) => $query->where('student_group_id', $groupId)->when($subgroupId, fn ($subgroups) => $subgroups->whereKey($subgroupId)))
             ->when($rotationIds !== null, fn ($q) => $q->whereHas('rotationBlock', fn ($block) => $block->whereIn('rotation_id', $rotationIds)))
             ->with([
                 'student:id,university_number,full_name_ar,full_name_en,photo_url,batch_year',
@@ -262,10 +270,11 @@ class AttendanceRecordController extends Controller
         $assignments = app(ClinicalWorkplaceSchedule::class)->expand($assignments);
 
         $subgroups = app(DepartmentHeadCourseScope::class)
-            ->subgroups(StudentSubgroup::query())->where('student_group_id', $groupId)->get();
+            ->subgroups(StudentSubgroup::query())->where('student_group_id', $groupId)->when($subgroupId, fn ($query) => $query->whereKey($subgroupId))->get();
         $visibleStudentIds = $this->applyStudentAccessScope(Student::query())->select('students.id');
         $memberships = StudentGroupAssignment::query()->current()
             ->where('student_group_id', $groupId)
+            ->when($subgroupId, fn ($query) => $query->where('student_subgroup_id', $subgroupId))
             ->whereIn('student_id', $visibleStudentIds)
             ->with('student:id,university_number,full_name_ar,full_name_en,photo_url,batch_year')->get()
             ->groupBy('student_subgroup_id');

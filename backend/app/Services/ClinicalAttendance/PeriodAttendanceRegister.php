@@ -84,21 +84,25 @@ class PeriodAttendanceRegister
             ->whereHas('session', fn ($q) => $q->whereIn('clinical_university_lecture_id', $lectures->pluck('id'))->whereBetween('session_date', [$rangeStart, $period['end_date']]))
             ->with(['session', 'recorder:id,name'])->withCount('absenceNotes')->get()
             ->keyBy(fn ($r) => $r->student_id.'|'.$r->session->clinical_university_lecture_id.'|'.$r->session->session_date->toDateString());
+        $universityByStudent = $university->groupBy('student_id');
+        $assignmentsByStudent = $assignments->groupBy('student_id');
         $memberships = StudentGroupAssignment::where('student_group_id', $groupId)->whereIn('student_id', $visibleIds)->orderByDesc('id')->get()->groupBy('student_id');
         $observations = ClinicalFieldAttendanceObservation::whereIn('student_id', $visibleIds)->whereIn('rotation_id', $period['rotation_ids'])
             ->whereBetween('visit_date', [$rangeStart, $period['end_date']])
             ->whereHas('form', fn ($q) => $q->whereNotNull('submitted_at')->whereColumn('clinical_field_forms.revision', 'clinical_field_attendance_observations.revision'))
-            ->with(['recorder:id,name', 'trainingSite:id,name_ar,name_en'])->orderBy('id')->get()->groupBy('student_subgroup_id');
-        $subgroups = collect($legacy['subgroups'])->filter(fn ($s) => ! $subgroupId || (int) $s['id'] === $subgroupId)->map(function ($subgroup) use ($period, $slots, $assignments, $lectures, $university, $memberships, $observations) {
+            ->with(['recorder:id,name', 'trainingSite:id,name_ar,name_en'])->orderBy('id')->get()->groupBy(['student_subgroup_id', 'student_id']);
+        $subgroups = collect($legacy['subgroups'])->filter(fn ($s) => ! $subgroupId || (int) $s['id'] === $subgroupId)->map(function ($subgroup) use ($period, $slots, $assignments, $assignmentsByStudent, $lectures, $university, $universityByStudent, $memberships, $observations) {
             $rotations = collect($subgroup['rotations'])->whereIn('id', $period['rotation_ids']);
             $groupAssignments = $assignments->where('student_subgroup_id', $subgroup['id'])->filter(fn ($a) => in_array($a->rotationBlock?->rotation_id, $period['rotation_ids'], true));
             $ids = $groupAssignments->pluck('student_id')->unique();
             $students = collect($subgroup['students'])->whereIn('id', $ids)->values();
             $allWeeks = $rotations->flatMap(fn ($r) => collect($r['weeks'])->map(fn ($w) => $w + ['course' => $r['course'], 'rotation_id' => $r['id']]));
-            $weeks = $slots->map(function ($slot) use ($allWeeks, $students, $subgroup, $lectures, $university, $memberships, $observations, $assignments) {
+            $weeks = $slots->map(function ($slot) use ($allWeeks, $students, $subgroup, $lectures, $university, $universityByStudent, $memberships, $observations, $assignments, $assignmentsByStudent) {
                 $matchingWeeks = $allWeeks->filter(fn ($w) => $w['start_date'] <= $slot['end_date'] && $w['end_date'] >= $slot['start_date']);
                 $courses = $matchingWeeks->pluck('course')->filter()->unique('id')->values();
-                $rows = $students->map(function ($student) use ($slot, $matchingWeeks, $subgroup, $lectures, $university, $memberships, $observations, $assignments) {
+                $rows = $students->map(function ($student) use ($slot, $matchingWeeks, $subgroup, $lectures, $university, $universityByStudent, $memberships, $observations, $assignments, $assignmentsByStudent) {
+                    $studentUniversity = $universityByStudent->get($student['id']) ?? collect();
+                    $studentAssignments = $assignmentsByStudent->get($student['id']) ?? collect();
                     $oldRows = $matchingWeeks->flatMap(fn ($w) => collect($w['students'])->where('student_id', $student['id']));
                     $days = $oldRows->flatMap(fn ($r) => $r['days'])->filter(fn ($d) => ($d['record_type'] ?? '') !== 'university'
                         && (($d['date'] >= $slot['start_date'] && $d['date'] <= $slot['end_date']) || (! empty($d['record_id']) && ! empty($d['outside_current_schedule']))))
@@ -110,10 +114,11 @@ class PeriodAttendanceRegister
                         })
                         ->unique('occurrence_key')->values();
                     foreach ($lectures as $lecture) {
-                        $recordDates = $university->filter(fn ($r) => (int) $r->student_id === (int) $student['id'] && (int) $r->session->clinical_university_lecture_id === $lecture->id)->map(fn ($r) => $r->session->session_date->toDateString());
+                        $lectureRecords = $studentUniversity->filter(fn ($r) => (int) $r->session->clinical_university_lecture_id === $lecture->id);
+                        $recordDates = $lectureRecords->map(fn ($r) => $r->session->session_date->toDateString());
                         $dates = collect($lecture->is_active ? $lecture->scheduledDates() : [])->merge($recordDates)->unique()->filter(fn ($d) => $d >= $slot['start_date'] && $d <= $slot['end_date']);
                         foreach ($dates as $date) {
-                            if (! $assignments->where('student_id', $student['id'])->contains(fn ($a) => $this->covers($a, $date))) {
+                            if (! $studentAssignments->contains(fn ($a) => $this->covers($a, $date))) {
                                 continue;
                             }
                             $record = $university->get($student['id'].'|'.$lecture->id.'|'.$date);
@@ -127,7 +132,7 @@ class PeriodAttendanceRegister
                                 if (! $record) {
                                     continue;
                                 }
-                                $possible = $assignments->where('student_id', $student['id'])->filter(fn ($a) => $this->covers($a, $date))->pluck('student_subgroup_id')->filter()->unique();
+                                $possible = $studentAssignments->filter(fn ($a) => $this->covers($a, $date))->pluck('student_subgroup_id')->filter()->unique();
                                 if ($possible->count() !== 1 || (int) $possible->first() !== (int) $subgroup['id']) {
                                     continue;
                                 }
@@ -141,7 +146,7 @@ class PeriodAttendanceRegister
                                 'supervisor' => $lecture->supervisor, 'training_site' => ['name_ar' => 'الجامعة', 'name_en' => 'University'], 'field_observations' => []]);
                         }
                     }
-                    foreach (($observations->get($subgroup['id']) ?? collect())->where('student_id', $student['id'])->filter(fn ($o) => $o->visit_date->toDateString() >= $slot['start_date'] && $o->visit_date->toDateString() <= $slot['end_date']) as $observation) {
+                    foreach (($observations->get($subgroup['id'])?->get($student['id']) ?? collect())->filter(fn ($o) => $o->visit_date->toDateString() >= $slot['start_date'] && $o->visit_date->toDateString() <= $slot['end_date']) as $observation) {
                         $date = $observation->visit_date->toDateString();
                         $item = ['id' => $observation->id, 'status' => $observation->status, 'recorded_by' => $observation->recorder?->name, 'reference' => $observation->source_reference, 'recorded_at' => $observation->recorded_at?->toISOString()];
                         $matching = $days->filter(fn ($d) => $d['record_type'] === 'clinical' && $d['date'] === $date && (int) ($d['training_site']['id'] ?? 0) === (int) $observation->training_site_id);
@@ -164,7 +169,7 @@ class PeriodAttendanceRegister
                             }
                         }
                     }
-                    $weekAssignments = $assignments->where('student_id', $student['id'])->filter(fn ($a) => $this->covers($a, $slot['start_date']) || $this->covers($a, $slot['end_date']));
+                    $weekAssignments = $studentAssignments->filter(fn ($a) => $this->covers($a, $slot['start_date']) || $this->covers($a, $slot['end_date']));
                     $universityOnly = $days->contains('record_type', 'university') && $weekAssignments->isNotEmpty()
                         && $weekAssignments->every(fn ($a) => $a->courseScheduleRow?->row_type === 'vacancy');
 

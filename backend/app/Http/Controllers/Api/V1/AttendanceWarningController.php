@@ -7,6 +7,7 @@ use App\Http\Responses\ApiResponse;
 use App\Models\AttendanceRecord;
 use App\Models\AttendanceWarningNotification;
 use App\Models\AuditLog;
+use App\Models\ClinicalFieldAttendanceObservation;
 use App\Models\ClinicalUniversityAttendanceRecord;
 use App\Models\Student;
 use App\Models\StudentClinicalAssignment;
@@ -34,6 +35,10 @@ class AttendanceWarningController extends Controller
             'course_id' => ['nullable', 'integer', 'exists:courses,id'],
             'student_id' => ['nullable', 'integer', 'exists:students,id'],
             'clinical_period_id' => ['nullable', 'integer', 'exists:clinical_periods,id'],
+            'student_group_id' => ['nullable', 'integer', 'exists:student_groups,id'],
+            'student_subgroup_id' => ['nullable', 'integer', 'exists:student_subgroups,id'],
+            'rotation_ids' => ['nullable', 'array'],
+            'rotation_ids.*' => ['integer', 'exists:rotations,id'],
         ]);
 
         $warnings = $this->summaries($request)
@@ -153,7 +158,8 @@ class AttendanceWarningController extends Controller
         $query = app(DepartmentHeadCourseScope::class)->throughRotation(AttendanceRecord::query(), 'session.rotationBlock.rotation')
             ->with([
                 'student:id,university_number,full_name_ar,full_name_en,university_email,academic_level',
-                'session:id,rotation_block_id,session_date',
+                'session:id,rotation_block_id,training_site_id,session_date',
+                'session.trainingSite:id,name_ar,name_en',
                 'session.rotationBlock:id,rotation_id,department_id',
                 'session.rotationBlock.rotation:id,academic_year_id,course_id,academic_level,name,code',
                 'session.rotationBlock.rotation.course:id,code,name_ar,name_en,credit_hours',
@@ -185,6 +191,7 @@ class AttendanceWarningController extends Controller
             ->when($request->filled('course_id'), fn ($q) => $q->whereHas('session.rotationBlock.rotation', fn ($rotation) => $rotation->where('course_id', $request->integer('course_id'))))
             ->when($request->filled('academic_year_id'), fn ($q) => $q->whereHas('session.rotationBlock.rotation', fn ($rotation) => $rotation->where('academic_year_id', $request->integer('academic_year_id'))));
         $query->when($request->filled('clinical_period_id'), fn ($q) => $q->whereHas('session.rotationBlock.rotation', fn ($rotation) => $rotation->where('clinical_period_id', $request->integer('clinical_period_id'))));
+        $query->when($request->filled('rotation_ids'), fn ($q) => $q->whereHas('session.rotationBlock', fn ($block) => $block->whereIn('rotation_id', $request->input('rotation_ids', []))));
 
         $records = $query->get()->filter(fn (AttendanceRecord $record) => $record->student
             && $record->session?->session_date
@@ -195,15 +202,6 @@ class AttendanceWarningController extends Controller
 
             return [(int) $record->student_id, (int) $rotation->id];
         });
-
-        // Resolve the course against *all* current assignments, before applying a course filter.
-        // Otherwise filtering to one course could hide an overlapping assignment and misattribute a lecture.
-        $mappingAssignments = StudentClinicalAssignment::query()
-            ->whereIn('student_id', $this->applyStudentAccessScope(Student::query())->select('students.id'))
-            ->whereHas('distributionVersion', fn ($query) => $query->where('status', 'published')->where('is_current', true))
-            ->with(['studentSubgroup:id,student_group_id', 'rotationBlock:id,rotation_id,from_week,to_week',
-                'rotationBlock.rotation:id,academic_year_id,start_date', 'distributionVersion.breaks'])
-            ->get()->groupBy('student_id');
 
         // Campus attendance may be a student's first recorded session in a rotation.
         // Seed the summary from the authoritative current assignments, not hospital records alone.
@@ -228,11 +226,29 @@ class AttendanceWarningController extends Controller
             $assignmentQuery->where('supervisor_id', $user?->person?->id ?: 0);
         }
         $assignmentQuery
+            ->when($request->filled('student_group_id'), fn ($q) => $q->whereHas('studentSubgroup', fn ($subgroup) => $subgroup->where('student_group_id', $request->integer('student_group_id'))))
+            ->when($request->filled('student_subgroup_id'), fn ($q) => $q->where('student_subgroup_id', $request->integer('student_subgroup_id')))
+            ->when($request->filled('rotation_ids'), fn ($q) => $q->whereHas('rotationBlock', fn ($block) => $block->whereIn('rotation_id', $request->input('rotation_ids', []))));
+        $assignmentQuery
             ->when($request->filled('student_id'), fn ($q) => $q->where('student_id', $request->integer('student_id')))
             ->when($request->filled('course_id'), fn ($q) => $q->whereHas('rotationBlock.rotation', fn ($rotation) => $rotation->where('course_id', $request->integer('course_id'))))
             ->when($request->filled('academic_year_id'), fn ($q) => $q->whereHas('rotationBlock.rotation', fn ($rotation) => $rotation->where('academic_year_id', $request->integer('academic_year_id'))))
             ->when($request->filled('clinical_period_id'), fn ($q) => $q->whereHas('rotationBlock.rotation', fn ($rotation) => $rotation->where('clinical_period_id', $request->integer('clinical_period_id'))));
         $currentAssignments = $assignmentQuery->get();
+        if ($request->filled('student_group_id') || $request->filled('student_subgroup_id')) {
+            $visiblePairs = $currentAssignments->map(fn (StudentClinicalAssignment $assignment) => $assignment->student_id.'|'.$assignment->rotationBlock?->rotation_id)->flip();
+            $records = $records->filter(fn (AttendanceRecord $record) => $visiblePairs->has($record->student_id.'|'.$record->session?->rotationBlock?->rotation_id))->values();
+            $recordKeys = $records->map(fn (AttendanceRecord $record) => [(int) $record->student_id, (int) $record->session->rotationBlock->rotation_id]);
+        }
+        // Resolve every current assignment for only the students in this filtered view.
+        // Keeping all of a visible student's assignments still prevents misattribution when rotations overlap.
+        $mappingAssignments = StudentClinicalAssignment::query()
+            ->whereIn('student_id', $records->pluck('student_id')->merge($currentAssignments->pluck('student_id'))->unique())
+            ->whereIn('student_id', $this->applyStudentAccessScope(Student::query())->select('students.id'))
+            ->whereHas('distributionVersion', fn ($query) => $query->where('status', 'published')->where('is_current', true))
+            ->with(['studentSubgroup:id,student_group_id', 'rotationBlock:id,rotation_id,from_week,to_week',
+                'rotationBlock.rotation:id,academic_year_id,start_date', 'distributionVersion.breaks'])
+            ->get()->groupBy('student_id');
         $assignmentByPair = $currentAssignments->filter(fn (StudentClinicalAssignment $assignment) => $assignment->student && $assignment->rotationBlock?->rotation?->course)
             ->keyBy(fn (StudentClinicalAssignment $assignment) => $assignment->student_id.'|'.$assignment->rotationBlock->rotation_id);
         $keys = collect($recordKeys->all())->merge($assignmentByPair->map(fn (StudentClinicalAssignment $assignment) => [
@@ -243,7 +259,8 @@ class AttendanceWarningController extends Controller
             ->whereIn('student_id', $keys->pluck(0)->unique())->whereNotNull('status')
             ->whereHas('session', fn ($session) => $session->approved())
             ->whereHas('session.lecture')
-            ->with(['session.lecture:id,student_group_id,title', 'session.lecture.group:id,academic_year_id'])
+            ->when($request->filled('student_group_id'), fn ($q) => $q->whereHas('session.lecture', fn ($lecture) => $lecture->where('student_group_id', $request->integer('student_group_id'))))
+            ->with(['session.lecture:id,student_group_id,title,starts_at', 'session.lecture.group:id,academic_year_id'])
             ->get()->map(function (ClinicalUniversityAttendanceRecord $record) use ($mappingAssignments, $allowedPairs) {
                 $lecture = $record->session?->lecture;
                 $date = $record->session?->session_date?->toDateString();
@@ -276,6 +293,15 @@ class AttendanceWarningController extends Controller
                 return $allowedPairs->has($key) ? ['key' => $key, 'record' => $record] : null;
             })->filter()->groupBy('key')->map(fn (Collection $items) => $items->pluck('record'));
 
+        $fieldObservations = ClinicalFieldAttendanceObservation::query()
+            ->whereIn('student_id', $keys->pluck(0)->unique())
+            ->whereIn('student_subgroup_id', $currentAssignments->pluck('student_subgroup_id')->unique())
+            ->whereIn('rotation_id', $keys->pluck(1)->unique())
+            ->whereHas('form', fn ($form) => $form->whereNotNull('submitted_at')->whereColumn('clinical_field_forms.revision', 'clinical_field_attendance_observations.revision'))
+            ->with(['trainingSite:id,name_ar,name_en', 'form:id,reference_number'])
+            ->orderBy('visit_date')->get()
+            ->groupBy(fn (ClinicalFieldAttendanceObservation $observation) => $observation->student_id.'|'.$observation->rotation_id);
+
         $history = AttendanceWarningNotification::query()
             ->whereIn('student_id', $keys->pluck(0)->unique())
             ->whereIn('rotation_id', $keys->pluck(1)->unique())
@@ -292,7 +318,7 @@ class AttendanceWarningController extends Controller
         });
 
         return $hospitalGroups->keys()->merge($campusRecords->keys())->unique()
-            ->map(function (string $key) use ($history, $campusRecords, $hospitalGroups, $assignmentByPair) {
+            ->map(function (string $key) use ($history, $campusRecords, $hospitalGroups, $assignmentByPair, $fieldObservations) {
                 $group = $hospitalGroups->get($key) ?? collect();
                 /** @var AttendanceRecord $first */
                 $first = $group->first();
@@ -314,12 +340,16 @@ class AttendanceWarningController extends Controller
                     'date' => $record->session->session_date->toDateString(),
                     'status' => $record->status,
                     'note' => $record->excuse_note,
+                    'source' => 'clinical',
                     'lecture_title' => null,
+                    'location' => $record->session?->trainingSite ? ['name_ar' => $record->session->trainingSite->name_ar, 'name_en' => $record->session->trainingSite->name_en] : null,
                 ])->merge($campus->map(fn (ClinicalUniversityAttendanceRecord $record) => [
                     'date' => $record->session->session_date->toDateString(),
                     'status' => $record->status,
                     'note' => $record->excuse_note,
+                    'source' => 'university',
                     'lecture_title' => $record->session->lecture?->title,
+                    'location' => ['name_ar' => 'الجامعة', 'name_en' => 'University'],
                 ]))->groupBy('date')->map(function (Collection $items, string $date) {
                     $statuses = $items->pluck('status')->filter()->unique();
                     // A date is one attendance day: unexcused absence takes precedence over other lecture records that day.
@@ -343,6 +373,18 @@ class AttendanceWarningController extends Controller
                     ]))->unique(fn (array $item) => implode('|', [$item['date'], $item['status'], $item['reason'], $item['lecture_title'] ?? '']))->values();
 
                 $absentDays = $statusDates('absent');
+                $attendanceDetails = $dailyRecords->groupBy('status')->map(fn (Collection $days) => $days->map(fn (array $day) => [
+                    'date' => $day['date'],
+                    'events' => $day['records']->map(fn (array $record) => [
+                        'source' => $record['source'], 'status' => $record['status'], 'lecture_title' => $record['lecture_title'],
+                        'location' => $record['location'], 'note' => $record['note'],
+                    ])->values(),
+                ])->values());
+                $fieldDetails = ($fieldObservations->get($key) ?? collect())->map(fn (ClinicalFieldAttendanceObservation $observation) => [
+                    'date' => $observation->visit_date?->toDateString(), 'status' => $observation->status,
+                    'location' => $observation->trainingSite ? ['name_ar' => $observation->trainingSite->name_ar, 'name_en' => $observation->trainingSite->name_en] : null,
+                    'reference' => $observation->source_reference ?: $observation->form?->reference_number,
+                ])->values();
                 $percentage = round(($absentDays / $requiredDays) * 100, 2);
                 $currentThreshold = $percentage > 20 ? 20 : ($percentage > 10 ? 10 : null);
                 $email = $student->resolvedUniversityEmail();
@@ -383,6 +425,10 @@ class AttendanceWarningController extends Controller
                     'absent_days' => $absentDays,
                     'late_days' => $statusDates('late'),
                     'excused_days' => $statusDates('excused'),
+                    'clinical_absent_days' => $dailyRecords->filter(fn (array $day) => $day['records']->contains(fn (array $record) => $record['source'] === 'clinical' && $record['status'] === 'absent'))->count(),
+                    'university_absent_days' => $dailyRecords->filter(fn (array $day) => $day['records']->contains(fn (array $record) => $record['source'] === 'university' && $record['status'] === 'absent'))->count(),
+                    'attendance_details' => $attendanceDetails,
+                    'field_observations' => $fieldDetails,
                     'excuse_reasons' => $excuseReasons,
                     'absence_percentage' => $percentage,
                     'current_threshold' => $currentThreshold,
