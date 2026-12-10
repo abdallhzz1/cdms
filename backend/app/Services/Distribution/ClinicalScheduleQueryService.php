@@ -9,6 +9,7 @@ use App\Models\Course;
 use App\Models\AcademicYear;
 use App\Models\StudentGroup;
 use App\Models\StudentSubgroup;
+use App\Services\ClinicalAttendance\UniversityLectureSchedule;
 use App\Traits\ScopesByDepartmentAndLevel;
 use Carbon\Carbon;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
@@ -33,6 +34,7 @@ class ClinicalScheduleQueryService
     {
         $day = Carbon::parse($date)->startOfDay();
         $weekday = strtolower($day->format('l'));
+        $universityGroups = app(UniversityLectureSchedule::class)->groupIdsWithUniversityLectureOn($date)->flip();
         $query = app(\App\Services\DepartmentHeadCourseScope::class)->assignments(StudentClinicalAssignment::query())
             ->whereHas('distributionVersion', fn ($version) => $version
                 ->where('status', 'published')->where('is_current', true))
@@ -65,8 +67,9 @@ class ClinicalScheduleQueryService
                 : $query->whereHas('rotationBlock.rotation', fn ($rotation) => $rotation->whereIn('academic_level', $levels));
         }
 
-        $assignments = $workplaces->expand($query->get())->filter(function (StudentClinicalAssignment $assignment) use ($day, $weekday, $siteId, $workplaces) {
+        $assignments = $workplaces->expand($query->get())->filter(function (StudentClinicalAssignment $assignment) use ($day, $weekday, $siteId, $workplaces, $universityGroups) {
             if ($siteId && (int) $assignment->training_site_id !== $siteId) return false;
+            if ($universityGroups->has((int) $assignment->studentSubgroup?->student_group_id)) return false;
             $block = $assignment->rotationBlock;
             $rotation = $block?->rotation;
             if (! $assignment->student || ! $assignment->studentSubgroup?->group || ! $assignment->trainingSite

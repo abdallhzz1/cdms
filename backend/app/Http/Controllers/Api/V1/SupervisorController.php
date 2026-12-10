@@ -23,6 +23,7 @@ use App\Services\Distribution\ClinicalScheduleDateCalculator;
 use App\Services\SupervisorWorkScheduleService;
 use App\Services\ClinicalAssessmentPeriods;
 use App\Services\ClinicalAssessmentContinuity;
+use App\Services\ClinicalAttendance\UniversityLectureSchedule;
 use App\Services\WorkflowTransitionService;
 use Carbon\Carbon;
 use Illuminate\Http\JsonResponse;
@@ -224,11 +225,19 @@ class SupervisorController extends Controller
         }
         $assignments->each(fn ($a) => $a->setAttribute('mini_osce_eligible', $miniEligible->contains($a->id)));
         $periods = app(ClinicalAssessmentPeriods::class)->groups($assignments);
-        $assignments->each(function (StudentClinicalAssignment $assignment) use ($person): void {
+        $ranges = $assignments->map(fn (StudentClinicalAssignment $assignment) => $this->assignmentDateRange($assignment, true));
+        $universityDates = app(UniversityLectureSchedule::class)->datesByGroup(
+            $assignments->pluck('studentSubgroup.student_group_id')->filter()->unique(),
+            $ranges->pluck(0)->filter()->map(fn ($date) => $date->toDateString())->min(),
+            $ranges->pluck(1)->filter()->map(fn ($date) => $date->toDateString())->max(),
+        );
+        $assignments->each(function (StudentClinicalAssignment $assignment) use ($person, $universityDates): void {
             [$start, $end] = $this->assignmentDateRange($assignment, true);
             $assignment->setAttribute('session_start_date', $start?->toDateString());
             $assignment->setAttribute('session_end_date', $end?->toDateString());
-            $assignment->setAttribute('scheduled_dates', $this->scheduledDates($person, $assignment));
+            $groupId = (int) ($assignment->studentSubgroup?->student_group_id ?? 0);
+            $blockedDates = $universityDates->get($groupId, collect())->all();
+            $assignment->setAttribute('scheduled_dates', $this->scheduledDates($person, $assignment, $blockedDates));
             $assignment->setAttribute('training_sites', app(\App\Services\Distribution\ClinicalWorkplaceSchedule::class)->assignmentLocations($assignment));
             $assignment->setAttribute('evaluation_weeks', $this->evaluationWeeks($assignment));
         });
@@ -1210,12 +1219,18 @@ class SupervisorController extends Controller
         return [$start, $start->copy()->addDays(6)->endOfDay()];
     }
 
-    private function scheduledDates(Person $person, StudentClinicalAssignment $assignment): array
+    private function scheduledDates(Person $person, StudentClinicalAssignment $assignment, ?array $universityDates = null): array
     {
         [$start, $end] = $this->assignmentDateRange($assignment, true);
+        if ($universityDates === null) {
+            $groupId = (int) ($assignment->studentSubgroup?->student_group_id ?? 0);
+            $universityDates = app(UniversityLectureSchedule::class)->datesByGroup(
+                [$groupId], $start?->toDateString(), $end?->toDateString(),
+            )->get($groupId, collect())->all();
+        }
         if ($start && $end) {
             $planned = app(\App\Services\Distribution\ClinicalWorkplaceSchedule::class)->scheduledDates($assignment, $start->toDateString(), $end->toDateString());
-            if ($planned !== null) return $planned;
+            if ($planned !== null) return array_values(array_diff($planned, $universityDates));
         }
         if (! $start || ! $end || ! $assignment->training_site_id || $person->availabilities->isEmpty()) return [];
         $records = $person->availabilities->filter(fn ($row) =>
@@ -1233,7 +1248,7 @@ class SupervisorController extends Controller
                 && (! $row->available_until || $row->available_until->gte($date))
             )) $dates[] = $date->toDateString();
         }
-        return $dates;
+        return array_values(array_diff($dates, $universityDates));
     }
 
     private function evaluationWeeks(StudentClinicalAssignment $assignment): array
@@ -1252,6 +1267,10 @@ class SupervisorController extends Controller
     private function ensureScheduledSession(Person $person, StudentClinicalAssignment $assignment, string $date): void
     {
         $this->ensureSessionDateWithinAssignment($assignment, $date);
+        $groupId = (int) ($assignment->studentSubgroup?->student_group_id ?? 0);
+        if (app(UniversityLectureSchedule::class)->hasUniversityLectureOrSession($groupId, $date)) {
+            throw ValidationException::withMessages(['session_date' => ['هذا اليوم مخصص لمحاضرة جامعة للمجموعة الرئيسية، ولا يوجد فيه دوام سريري للمجموعة الفرعية.']]);
+        }
         if (! in_array(Carbon::parse($date)->toDateString(), $this->scheduledDates($person, $assignment), true)) {
             throw ValidationException::withMessages(['session_date' => ['التاريخ المحدد ليس يوم تدريب معتمداً لهذا المشرف في موقع المجموعة.']]);
         }

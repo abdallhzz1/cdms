@@ -137,6 +137,9 @@ class QrAttendanceService
     private function ensureScheduledDate(Person $person, StudentClinicalAssignment $assignment, string $date): void
     {
         $assignment->loadMissing('rotationBlock.rotation', 'distributionVersion.breaks');
+        $groupId = (int) $assignment->studentSubgroup?->student_group_id;
+        abort_if(app(UniversityLectureSchedule::class)->hasUniversityLectureOrSession($groupId, $date), 422,
+            'هذا اليوم مخصص لمحاضرة جامعة للمجموعة الرئيسية، ولا يوجد فيه دوام سريري للمجموعة الفرعية.');
         $block = $assignment->rotationBlock;
         $rotation = $block?->rotation;
         abort_unless($rotation?->start_date && $block?->from_week && $block?->to_week, 422, 'لا يوجد جدول منشور صالح لهذه المجموعة.');

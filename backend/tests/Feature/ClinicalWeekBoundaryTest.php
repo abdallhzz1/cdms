@@ -2,8 +2,9 @@
 
 namespace Tests\Feature;
 
-use App\Models\{AcademicYear, AttendanceRecord, ClinicalAssessment, ClinicalAssessmentTemplate, ClinicalSession, Course, CourseAssessmentComponent, CourseScheduleRow, DistributionVersion, Permission, Person, Role, Rotation, RotationBlock, Student, StudentClinicalAssignment, StudentGroup, StudentSubgroup, SupervisorAvailability, TrainingSite, User};
+use App\Models\{AcademicYear, AttendanceRecord, ClinicalAssessment, ClinicalAssessmentTemplate, ClinicalSession, ClinicalUniversityLecture, Course, CourseAssessmentComponent, CourseScheduleRow, DistributionVersion, Permission, Person, Role, Rotation, RotationBlock, Student, StudentClinicalAssignment, StudentGroup, StudentSubgroup, SupervisorAvailability, TrainingSite, User};
 use App\Services\ClinicalAttendance\QrAttendanceService;
+use App\Services\ClinicalAttendance\UniversityLectureSchedule;
 use App\Services\Distribution\ClinicalScheduleQueryService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
@@ -87,6 +88,40 @@ class ClinicalWeekBoundaryTest extends TestCase
             $this->assertSame($expected, $rows[$this->assignments[2]->id]['scheduled_dates']);
             $this->assertNotContains('2026-12-05', $rows[$this->assignments[1]->id]['scheduled_dates']);
         }
+    }
+
+    public function test_main_group_university_lecture_removes_clinical_duty_for_every_subgroup_and_blocks_manual_and_qr_saves(): void
+    {
+        $otherSupervisor = User::factory()->create();
+        $otherSupervisor->roles()->attach(Role::where('code', 'CLINICAL_SUPERVISOR')->firstOrFail());
+        $otherPerson = Person::factory()->create(['user_id' => $otherSupervisor->id, 'primary_site_id' => $this->site->id]);
+        $this->assignments[2]->update(['supervisor_id' => $otherPerson->id]);
+        foreach (['saturday', 'sunday'] as $day) {
+            SupervisorAvailability::create(['person_id' => $otherPerson->id, 'training_site_id' => $this->site->id,
+                'day' => $day, 'status' => 'work', 'available_from' => '2026-11-01', 'available_until' => '2026-12-31']);
+        }
+        ClinicalUniversityLecture::create(['student_group_id' => $this->assignments[2]->studentSubgroup->student_group_id,
+            'supervisor_person_id' => $this->person->id, 'title' => 'Main group lecture', 'weekday' => 'saturday',
+            'starts_at' => '09:00', 'ends_at' => '10:00', 'starts_on' => '2026-12-05', 'ends_on' => '2026-12-05', 'is_active' => true]);
+        $groupId = (int) $this->assignments[2]->studentSubgroup->student_group_id;
+        $this->assertSame(['2026-12-05'], app(UniversityLectureSchedule::class)
+            ->datesByGroup([$groupId], '2026-12-05', '2026-12-11')->get($groupId)->all());
+
+        $rows = collect($this->actingAs($otherSupervisor)->getJson('/api/v1/operational/my-supervisor-workspace')
+            ->assertOk()->json('data.assignments'))->keyBy('id');
+        $this->assertNotContains('2026-12-05', $rows[$this->assignments[2]->id]['scheduled_dates']);
+        $this->assertContains('2026-12-06', $rows[$this->assignments[2]->id]['scheduled_dates']);
+
+        $this->postJson('/api/v1/operational/my-supervisor-attendance', [
+            'assignment_id' => $this->assignments[2]->id, 'session_date' => '2026-12-05',
+            'records' => [['student_id' => $this->assignments[2]->student_id, 'status' => 'present']],
+        ])->assertUnprocessable()->assertJsonValidationErrors('session_date');
+        $this->postJson('/api/v1/operational/clinical-qr-attendance/sessions', [
+            'assignment_id' => $this->assignments[2]->id, 'session_date' => '2026-12-05',
+        ])->assertUnprocessable();
+
+        $daily = app(ClinicalScheduleQueryService::class)->getDailyGroups('2026-12-05', $this->site->id);
+        $this->assertFalse(collect($daily)->contains(fn (array $group) => $group['subgroup']['id'] === $this->assignments[2]->student_subgroup_id));
     }
 
     public function test_manual_and_qr_attendance_validate_the_correct_group_on_saturday(): void
