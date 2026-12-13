@@ -32,8 +32,8 @@ export function SupervisorAttendancePage(){
   const groups=useMemo(()=>groupSupervisorAssignments(workspace.data?.assignments??[]),[workspace.data?.assignments]);
   const lectureNotices=useMemo(()=>workspace.data?.university_lecture_notices??[],[workspace.data?.university_lecture_notices]);
   const dates=useMemo(()=>[...new Set([...groups.flatMap(group=>group.scheduledDates),...lectureNotices.flatMap(item=>item.scheduled_dates??[])])].sort(),[groups,lectureNotices]);
-  const lectureNoticesForDate=lectureNotices.filter(item=>item.scheduled_dates?.includes(date));
   const [date,setDate]=useState('');const [groupKey,setGroupKey]=useState('');
+  const lectureNoticesForDate=lectureNotices.filter(item=>item.scheduled_dates?.includes(date));
   const [draft,setDraft]=useState<Record<number,Draft>>({});const [expandedNote,setExpandedNote]=useState<number|null>(null);
   const [notice,setNotice]=useState('');
   useEffect(()=>{setDate(current=>{const requested=params.get('date');return requested&&dates.includes(requested)?requested:dates.includes(current)?current:dates.filter(day=>day<=today()).at(-1)??dates[0]??'';});},[dates,params]);

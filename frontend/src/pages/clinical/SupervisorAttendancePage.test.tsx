@@ -19,6 +19,29 @@ const workspace = { supervisor: { full_name_ar: 'د. أحمد', full_name_en: 'D
 afterEach(() => { vi.restoreAllMocks(); document.cookie = 'XSRF-TOKEN=; Max-Age=0; path=/'; });
 
 describe('manual clinical attendance', () => {
+  it('opens attendance when a main group has university lecture notices and switches between its dates', async () => {
+    localStorage.setItem('cdms.locale', 'en');
+    vi.spyOn(window, 'fetch').mockImplementation(async input => {
+      const url = String(input);
+      if (url.includes('/auth/me')) return envelope(user);
+      if (url.includes('/my-supervisor-workspace')) return envelope({ ...workspace, university_lecture_notices: [{
+        id: 42, title: 'University lecture day', starts_at: '09:00:00', ends_at: '11:00:00',
+        scheduled_dates: ['2026-09-23'], group: { id: 9, name: 'L' },
+      }] });
+      if (url.includes('/my-supervisor-attendance')) return envelope({ records: [], qr_session: null });
+      throw new Error(`Unmocked: ${url}`);
+    });
+    renderWithProviders(<SupervisorAttendancePage />, { route: '/supervisor/attendance' });
+    const date = await screen.findByLabelText('Training day');
+    await userEvent.selectOptions(date, '2026-09-23');
+    expect(await screen.findByText('No clinical duty for this main group', { exact: false })).toBeVisible();
+    expect(screen.queryByRole('button', { name: 'Save group attendance' })).not.toBeInTheDocument();
+    await userEvent.selectOptions(date, '2026-09-24');
+    expect(await screen.findByText('First Student')).toBeVisible();
+    expect(screen.queryByText('No clinical duty for this main group', { exact: false })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Save group attendance' })).toBeDisabled();
+  });
+
   it('shows the hospital for the selected day while keeping one group across both hospitals', async()=>{
     localStorage.setItem('cdms.locale','en');
     const locations=[
