@@ -77,6 +77,24 @@ class DashboardAccuracyTest extends TestCase
         AttendanceRecord::create(['student_id' => $student->id, 'clinical_session_id' => $session->id, 'status' => $status]);
     }
 
+    public function test_absence_followups_link_to_their_threshold_across_all_groups_in_the_current_year(): void
+    {
+        $user = $this->actor(['attendance.review']);
+        $block = $this->block($this->year);
+        foreach ([3, 5] as $days) {
+            $student = Student::factory()->create(['academic_level' => 'fourth']);
+            foreach (range(1, $days) as $day) {
+                $this->hospitalRecord($student, $block, sprintf('2026-11-%02d', $day), 'absent');
+            }
+        }
+        $data = $this->actingAs($user)->getJson('/api/v1/dashboard/overview')->assertOk()->json('data');
+        $attention = collect($data['attention'])->keyBy('key');
+        foreach (['attendance_initial' => 10, 'attendance_urgent' => 20] as $key => $threshold) {
+            $this->assertSame(1, $attention[$key]['count']);
+            $this->assertSame('/attendance?tab=alerts&scope=all&academic_year_id='.$this->year->id.'&threshold='.$threshold, $attention[$key]['route']);
+        }
+    }
+
     public function test_clinical_attendance_separates_year_cohort_course_and_approved_university_registers(): void
     {
         $user = $this->actor(['attendance.review', 'university_lectures.attendance.view']);

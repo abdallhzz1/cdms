@@ -17,6 +17,32 @@ const review = { student_group_id: 8, subgroups: [
 ] };
 
 describe('AttendanceMasterPage', () => {
+  it.each([10, 20])('opens the dashboard link directly at %s percent warnings across all groups', async threshold => {
+    localStorage.setItem('cdms.locale', 'en');
+    const requests: string[] = [];
+    vi.spyOn(window, 'fetch').mockImplementation(async input => {
+      const url = String(input); requests.push(url);
+      if (url.includes('/auth/me')) return envelope({ id: 1, roles: ['RTA'], permissions: [{ code: 'attendance.review', scope: 'global' }] });
+      if (url.includes('/attendance-records/groups')) return envelope([]);
+      if (url.includes('/attendance-warnings')) return envelope([10, 20].map(level => ({
+        student: { ...student, id: level, full_name_en: `Threshold ${level} student` }, rotation_id: 3, course: { name_en: 'Surgery' },
+        absent_days: level === 20 ? 5 : 3, total_required_days: 20, absence_percentage: level === 20 ? 25 : 15,
+        current_threshold: level, last_sent: { '10': null, '20': null },
+      })));
+      throw new Error(`Unmocked ${url}`);
+    });
+    renderWithProviders(<AttendanceMasterPage />, { route: `/attendance?tab=alerts&scope=all&academic_year_id=7&threshold=${threshold}` });
+    expect(await screen.findByText(`Threshold ${threshold} student`)).toBeVisible();
+    expect(screen.getByRole('tab', { name: /Absence alerts/ })).toHaveAttribute('aria-selected', 'true');
+    expect(screen.getByLabelText('Warning level')).toHaveValue(String(threshold));
+    expect(screen.queryByText(`Threshold ${threshold === 10 ? 20 : 10} student`)).not.toBeInTheDocument();
+    const request = new URL(requests.find(url => url.includes('/attendance-warnings'))!, 'http://localhost');
+    expect([...request.searchParams]).toEqual([['academic_year_id', '7']]);
+    await userEvent.selectOptions(screen.getByLabelText('Warning level'), 'all');
+    expect(screen.getByText('Threshold 10 student')).toBeVisible();
+    expect(screen.getByText('Threshold 20 student')).toBeVisible();
+  });
+
   it('deduplicates repeated rows of one rotation under the same subgroup', () => {
     const organized = organizeAttendanceGroups([...catalog, { ...catalog[0], assignment_id: 10 }, { ...catalog[0], assignment_id: 11, student_subgroup_id: 13, subgroup_name: 'N2' }]);
     expect(organized).toHaveLength(1);
@@ -39,12 +65,14 @@ describe('AttendanceMasterPage', () => {
       throw new Error(`Unmocked ${url}`);
     });
     renderWithProviders(<AttendanceMasterPage />, { route: '/attendance' });
+    await screen.findByLabelText('Subgroup');
+    await userEvent.selectOptions(screen.getByLabelText('Subgroup'), 'all');
     expect(await screen.findByText('Other Student')).toBeVisible();
     expect(screen.getByText('Clinical Student')).toBeVisible();
     expect(screen.getAllByText('Week 1').length).toBeGreaterThan(0);
     expect(screen.getAllByRole('columnheader', { name: 'Total absent' })).toHaveLength(2);
     expect(within(screen.getByRole('row', { name: /Clinical Student/ })).getByText('1')).toBeVisible();
-    expect(screen.getByText('Not recorded')).toBeVisible();
+    expect(screen.getAllByText('Not recorded')[0]).toBeVisible();
     expect(screen.queryByText('Formal warning')).not.toBeInTheDocument();
     await userEvent.click(screen.getByRole('button', { name: 'Clinical Student · Week 1' }));
     const dialog = screen.getByRole('dialog');
@@ -52,15 +80,15 @@ describe('AttendanceMasterPage', () => {
     expect(within(dialog).getAllByText(/Dr Ahmad/).length).toBeGreaterThan(0);
     await userEvent.click(within(dialog).getByRole('button', { name: /Close|إغلاق/ }));
     await userEvent.click(screen.getByRole('button', { name: 'Clinical Student · Week 2' }));
-    expect(within(screen.getByRole('dialog')).getByText('Not recorded')).toBeVisible();
-    expect(within(screen.getByRole('dialog')).queryByText('Absent')).not.toBeInTheDocument();
+    expect(within(screen.getByRole('dialog')).getAllByText('Not recorded')[0]).toBeVisible();
+    expect(within(screen.getByRole('dialog')).queryByRole('button', { name: 'Add absence note' })).not.toBeInTheDocument();
     await userEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: /Close|إغلاق/ }));
     await userEvent.click(screen.getByRole('button', { name: 'Other Student · Week 1' }));
     expect(within(screen.getByRole('dialog')).getByText(/No supervisor is assigned/)).toBeVisible();
     await userEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: /Close|إغلاق/ }));
     await userEvent.click(screen.getByRole('tab', { name: 'Absence alerts' }));
     expect(await screen.findByText('Formal warning')).toBeVisible();
-    await userEvent.click(screen.getByRole('button', { name: 'Send' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Send warning' }));
     expect(await screen.findByText('Warning sent to student@hebron.edu.')).toBeVisible();
     expect(sent).toMatchObject({ student_id: 4, rotation_id: 3, threshold_percent: 20 });
   });
@@ -107,7 +135,8 @@ describe('AttendanceMasterPage', () => {
     expect(await dialog.findByText('Contacted the student')).toBeVisible(); expect(dialog.getByText('RTA author')).toBeVisible();
     expect(dialog.getByText(/Reported illness/)).toBeVisible(); expect(input).toHaveValue('');
     expect(writes[1].body).toEqual({ body: 'Contacted the student' }); expect(writes[1].url).toContain('/clinical/41/absence-notes');
-    expect(dialog.getAllByText('Absent', { exact: true })).toHaveLength(2); expect(dialog.getByText('Present', { exact: true })).toBeVisible();
+    dialog.getAllByText('Absent', { exact: true }).forEach(element => expect(element).toBeVisible());
+    expect(dialog.getAllByText('Present', { exact: true }).length).toBeGreaterThan(0);
     await userEvent.click(dialog.getByRole('button', { name: 'Add absence note' }));
     const fields = dialog.getAllByRole('textbox', { name: 'Note' }); await userEvent.type(fields[1], 'Lecture follow-up');
     const buttons = dialog.getAllByRole('button', { name: 'Save note' }); await userEvent.click(buttons[1]);

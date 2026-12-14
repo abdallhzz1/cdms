@@ -178,8 +178,9 @@ class DashboardOverviewService
         )->all()));
 
         [$initial, $urgent] = $this->absenceRiskCounts($studentIds);
-        $attention->push($this->attention('attendance_initial', 'غياب ميداني يتجاوز 10% للمراجعة', 'Review clinical training absence above 10%', $initial, '/attendance', 'notice'));
-        $attention->push($this->attention('attendance_urgent', 'غياب ميداني يتجاوز 20% للمراجعة', 'Review clinical training absence above 20%', $urgent, '/attendance', 'urgent'));
+        $warningRoute = '/attendance?tab=alerts&scope=all&academic_year_id='.($this->academicYear?->id ?? 0);
+        $attention->push($this->attention('attendance_initial', 'غياب ميداني يتجاوز 10% للمراجعة', 'Review clinical training absence above 10%', $initial, $warningRoute.'&threshold=10', 'notice'));
+        $attention->push($this->attention('attendance_urgent', 'غياب ميداني يتجاوز 20% للمراجعة', 'Review clinical training absence above 20%', $urgent, $warningRoute.'&threshold=20', 'urgent'));
     }
 
     private function addUniversityAttendanceSection(Collection $studentIds, Collection $charts): void
