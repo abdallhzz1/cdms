@@ -33,7 +33,7 @@ const toServer = (value: string) => value.replace('T', ' ') + ':00';
 export function StudentEventsPage() {
   const { locale } = useI18n(); const ar = locale === 'ar'; const tr = (a: string, e: string) => ar ? a : e;
   const { can } = useAuth(); const client = useQueryClient();
-  const [scope, setScope] = useState<'upcoming' | 'past' | 'draft' | 'archived' | 'all'>('upcoming');
+  const [scope, setScope] = useState<'upcoming' | 'past' | 'draft' | 'archived' | 'all'>('all');
   const [search, setSearch] = useState(''); const [page, setPage] = useState(1);
   const [editing, setEditing] = useState<StudentEvent | null | 'new'>(null);
   const [form, setForm] = useState<EventForm>(blank);
