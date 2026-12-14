@@ -404,33 +404,31 @@ export function DistributionPage() {
       );
   }, [yearId, years]);
   useEffect(() => {
-    if (
-      periodId !== "annual" &&
-      !periods.some((period) => String(period.id) === periodId)
-    )
-      setPeriodId(periods[0] ? String(periods[0].id) : "annual");
-  }, [periodId, periods]);
+    if (!yearId || !optionsQuery.data || periods.some((period) => String(period.id) === periodId)) return;
+    const dateParts = new Intl.DateTimeFormat("en-US", {
+      timeZone: "Asia/Hebron", year: "numeric", month: "2-digit", day: "2-digit",
+    }).formatToParts(new Date());
+    const datePart = (type: string) => dateParts.find((part) => part.type === type)?.value ?? "";
+    const today = `${datePart("year")}-${datePart("month")}-${datePart("day")}`;
+    const datedPeriods = periods.map((period) => {
+      const dates = period.level_dates?.find((item) => item.academic_level === level) ?? period;
+      return { period, start: dates.start_date, end: dates.end_date };
+    });
+    const current = datedPeriods.find(({ start, end }) => start <= today && today <= end);
+    const nearestStarted = datedPeriods.filter(({ start }) => start <= today).sort((a, b) => b.start.localeCompare(a.start))[0];
+    const next = datedPeriods.filter(({ start }) => start > today).sort((a, b) => a.start.localeCompare(b.start))[0];
+    setPeriodId(String((current ?? nearestStarted ?? next)?.period.id ?? ""));
+  }, [yearId, periodId, periods, level, optionsQuery.data]);
   useEffect(() => {
-    if (periodId === "annual") {
-      const year = years.find((item) => String(item.id) === yearId);
-      if (year) {
-        setStartDate(year.start_date);
-        setWeeksCount(36);
-      }
-    } else if (selectedPeriodDates) {
+    if (selectedPeriodDates) {
       setStartDate(selectedPeriodDates.start_date);
       setWeeksCount(selectedPeriodDates.weeks_count);
     }
-  }, [periodId, selectedPeriod?.id, selectedPeriodDates?.start_date, selectedPeriodDates?.weeks_count, level, yearId]);
+  }, [selectedPeriodDates?.start_date, selectedPeriodDates?.weeks_count]);
   useEffect(() => {
     if (!availableCourses.some((course) => String(course.id) === courseId))
       setCourseId(availableCourses[0] ? String(availableCourses[0].id) : "");
   }, [availableCourses, courseId]);
-  useEffect(() => {
-    const year = years.find((item) => String(item.id) === yearId);
-    if (year && !startDate) setStartDate(year.start_date);
-  }, [startDate, yearId, years]);
-
   const scheduleQuery = useQuery({
     queryKey: [
       "course-distribution-schedule",
@@ -441,9 +439,9 @@ export function DistributionPage() {
     ],
     queryFn: () =>
       apiFetch<Schedule>(
-        `/course-distribution/schedule?academic_year_id=${yearId}&academic_level=${level}&course_id=${courseId}&schedule_scope=${periodId === "annual" ? "annual" : "period"}${periodId !== "annual" ? `&clinical_period_id=${periodId}` : ""}`,
+        `/course-distribution/schedule?academic_year_id=${yearId}&academic_level=${level}&course_id=${courseId}&schedule_scope=period&clinical_period_id=${periodId}`,
       ),
-    enabled: Boolean(yearId && courseId && periodId),
+    enabled: Boolean(yearId && courseId && selectedPeriod),
   });
   const schedule = scheduleQuery.data;
   const scheduleBreaks = schedule?.breaks ?? [];
@@ -693,8 +691,8 @@ export function DistributionPage() {
           academic_year_id: Number(yearId),
           academic_level: level,
           course_id: Number(courseId),
-          clinical_period_id: periodId === "annual" ? null : Number(periodId),
-          schedule_scope: periodId === "annual" ? "annual" : "period",
+          clinical_period_id: Number(periodId),
+          schedule_scope: "period",
           start_date: startDate,
           weeks_count: weeksCount,
         },
@@ -1249,7 +1247,7 @@ export function DistributionPage() {
       <section className="distribution-context rounded-2xl border border-slate-200 bg-white p-3 shadow-sm sm:p-4">
         <div className="distribution-context-grid grid gap-3 md:grid-cols-2 xl:grid-cols-4">
           <button type="button" className="distribution-context-toggle flex min-w-0 items-center justify-between gap-2 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-start md:hidden" onClick={() => setShowMobileContext((value) => !value)} aria-label={tr("العام والفترة", "Year and period")} aria-expanded={showMobileContext} aria-controls="distribution-mobile-context">
-            <span className="min-w-0"><span className="block text-[10px] font-bold text-slate-500" dir="ltr">{years.find((year) => String(year.id) === yearId)?.code ?? "—"}</span><span className="block truncate text-xs font-black text-slate-800">{periodId === "annual" ? tr("السنة كاملة", "Full year") : ar ? selectedPeriod?.name_ar : selectedPeriod?.name_en || selectedPeriod?.name_ar}</span></span>
+            <span className="min-w-0"><span className="block text-[10px] font-bold text-slate-500" dir="ltr">{years.find((year) => String(year.id) === yearId)?.code ?? "—"}</span><span className="block truncate text-xs font-black text-slate-800">{(ar ? selectedPeriod?.name_ar : selectedPeriod?.name_en || selectedPeriod?.name_ar) ?? tr("اختر الفترة", "Select period")}</span></span>
             <ChevronDown className={`h-4 w-4 shrink-0 text-slate-500 transition-transform ${showMobileContext ? "rotate-180" : ""}`} />
           </button>
           <div id="distribution-mobile-context" data-expanded={showMobileContext} className="distribution-context-fields">
@@ -1283,9 +1281,7 @@ export function DistributionPage() {
               value={periodId}
               onChange={(event) => setPeriodId(event.target.value)}
             >
-              <option value="annual">
-                {tr("السنة كاملة — 36 أسبوع", "Full year — 36 weeks")}
-              </option>
+              {!periodId && <option value="">{tr("اختر الفترة السريرية", "Select clinical period")}</option>}
               {periods.map((period) => (
                 <option key={period.id} value={period.id}>
                   {ar ? period.name_ar : period.name_en || period.name_ar} — {(period.level_dates?.find((dates) => dates.academic_level === level)?.weeks_count ?? period.weeks_count)} {tr("أسبوع", "weeks")}
@@ -1348,6 +1344,11 @@ export function DistributionPage() {
         </div>
       </section>
 
+      {optionsQuery.data && yearId && periods.length === 0 && (
+        <section className="rounded-2xl border border-slate-200 bg-white p-4 text-sm font-bold text-slate-700">
+          {tr("لا توجد فترات سريرية لهذا العام. أضف الفترات من التقويم الأكاديمي أولًا.", "No clinical periods exist for this year. Add them in the academic calendar first.")}
+        </section>
+      )}
       {scheduleQuery.isLoading && <LoadingState />}
       {scheduleQuery.isError && (
         <ErrorState onRetry={() => scheduleQuery.refetch()} />
@@ -1364,15 +1365,10 @@ export function DistributionPage() {
           </h2>
           </div>
           <p className="mt-2 text-xs leading-5 text-slate-500">
-            {periodId === "annual"
-              ? tr(
-                  "سيتم إنشاء جدول سنوي كامل من 36 أسبوعًا.",
-                  "A full 36-week annual schedule will be created.",
-                )
-              : tr(
-                  `سيتم إنشاء جدول ${selectedPeriod?.name_ar ?? ""} حسب تواريخ التقويم.`,
-                  `The ${selectedPeriod?.name_en ?? "clinical period"} schedule will follow the calendar dates.`,
-                )}
+            {tr(
+              `سيتم إنشاء جدول ${selectedPeriod?.name_ar ?? ""} حسب تواريخ التقويم.`,
+              `The ${selectedPeriod?.name_en ?? "clinical period"} schedule will follow the calendar dates.`,
+            )}
           </p>
           {can("rotations.create") ? (
             <div className="distribution-create-grid mt-3 grid max-w-2xl gap-3">
@@ -1382,17 +1378,8 @@ export function DistributionPage() {
                 type="date"
                 className={inputClass}
                 value={startDate}
-                min={
-                  periodId === "annual"
-                    ? years.find((item) => String(item.id) === yearId)
-                        ?.start_date
-                    : selectedPeriodDates?.start_date
-                }
-                max={
-                  periodId === "annual"
-                    ? years.find((item) => String(item.id) === yearId)?.end_date
-                    : selectedPeriodDates?.end_date
-                }
+                min={selectedPeriodDates?.start_date}
+                max={selectedPeriodDates?.end_date}
                 onChange={(event) => setStartDate(event.target.value)}
               />
               </label>
@@ -1456,7 +1443,7 @@ export function DistributionPage() {
               </button>
             )}
             <div id="distribution-schedule-actions" data-expanded={showScheduleTools} className="distribution-schedule-actions grid w-full grid-cols-1 gap-2 min-[380px]:grid-cols-2 sm:flex sm:w-auto sm:flex-wrap [&>button]:h-auto [&>button]:min-h-10 [&>button]:min-w-0 [&>button]:whitespace-normal [&>button]:px-2 [&>button]:py-2 [&>button]:text-xs">
-              {can("distribution.update") && isEditable && periodId !== "annual" && sourcePeriods.length > 0 && (
+              {can("distribution.update") && isEditable && sourcePeriods.length > 0 && (
                 <Button variant="outline" onClick={() => {
                   const previous = [...sourcePeriods].filter((period) => (period.sequence ?? 0) < (selectedPeriod?.sequence ?? Infinity)).sort((a, b) => b.sequence - a.sequence)[0]
                     ?? [...sourcePeriods].sort((a, b) => a.sequence - b.sequence)[0];

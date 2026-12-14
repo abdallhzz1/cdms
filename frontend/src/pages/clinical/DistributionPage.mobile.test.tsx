@@ -12,6 +12,30 @@ const envelope = (data: unknown) => new Response(JSON.stringify({ success: true,
 afterEach(() => { vi.restoreAllMocks(); localStorage.removeItem('cdms.locale'); });
 
 describe('clinical distribution phone workspace', () => {
+  it('opens the clinical period covering today for the selected level', async () => {
+    localStorage.setItem('cdms.locale', 'en');
+    const fetchSpy = vi.spyOn(window, 'fetch').mockImplementation(async input => {
+      const url = String(input);
+      if (url.includes('/auth/me')) return envelope({id:1,roles:['SYS_ADMIN'],permissions:[{code:'distribution.view',scope:'global'}]});
+      if (url.includes('/course-distribution/options')) return envelope({
+        academic_years:[{id:1,code:'2026/2027',is_current:true}],
+        clinical_periods:[
+          {id:1,academic_year_id:1,name_ar:'الفترة الأولى',name_en:'First period',sequence:1,start_date:'2000-01-01',end_date:'2020-12-31',weeks_count:12,status:'active'},
+          {id:2,academic_year_id:1,name_ar:'الفترة الثانية',name_en:'Second period',sequence:2,start_date:'2021-01-01',end_date:'2099-12-31',weeks_count:12,status:'active'},
+        ],
+        courses:[{id:3,code:'M1460',name_ar:'باطني',name_en:'Medicine',academic_level:'fourth'}],hospitals:[],unassigned_doctors:[],
+      });
+      if (url.includes('/course-distribution/schedule?')) return envelope({rotation:null,version:null,blocks:[],rows:[],cells:[],subgroups:[],hospitals:[],unassigned_doctors:[]});
+      throw new Error(`Unmocked request: ${url}`);
+    });
+    renderWithProviders(<DistributionPage/>,{route:'/distribution'});
+    await userEvent.click(await screen.findByRole('button',{name:'Year and period'}));
+    await waitFor(() => expect(screen.getByRole('combobox',{name:'Clinical period'})).toHaveValue('2'));
+    expect(screen.queryByRole('option',{name:/Full year/})).not.toBeInTheDocument();
+    await waitFor(() => expect(fetchSpy.mock.calls.some(([url]) => String(url).includes('clinical_period_id=2'))).toBe(true));
+    expect(fetchSpy.mock.calls.some(([url]) => String(url).includes('schedule_scope=annual'))).toBe(false);
+  });
+
   it('shows one selected week at a time and groups physician rows under their site', async () => {
     localStorage.setItem('cdms.locale', 'en');
     vi.spyOn(window, 'fetch').mockImplementation(async input => {
@@ -61,8 +85,8 @@ describe('clinical distribution phone workspace', () => {
   it('lets one group follow a supervisor across both hospitals from one schedule row', async () => {
     localStorage.setItem('cdms.locale', 'en');
     const doctor = {id:10,user_id:20,full_name_ar:'د. أحمد',full_name_en:'Dr Ahmad',primary_site_id:4,training_site_ids:[4,5],work_schedules:[
-      {training_site_id:4,training_site:{id:4,name_ar:'الأهلي',name_en:'Ahli Hospital'},valid_from:'2026-09-01',valid_until:'2026-09-30',days:[{day:'tuesday',status:'work'}]},
-      {training_site_id:5,training_site:{id:5,name_ar:'الخليل',name_en:'Hebron Hospital'},valid_from:'2026-09-01',valid_until:'2026-09-30',days:[{day:'wednesday',status:'work'}]},
+      {training_site_id:4,training_site:{id:4,name_ar:'الأهلي',name_en:'Ahli Hospital'},valid_from:'2026-09-01',valid_until:'2027-09-30',days:[{day:'tuesday',status:'work'}]},
+      {training_site_id:5,training_site:{id:5,name_ar:'الخليل',name_en:'Hebron Hospital'},valid_from:'2026-09-01',valid_until:'2027-09-30',days:[{day:'wednesday',status:'work'}]},
     ]};
     const hospitals = [
       {id:4,name_ar:'الأهلي',name_en:'Ahli Hospital',supervisors:[doctor]},
@@ -72,8 +96,8 @@ describe('clinical distribution phone workspace', () => {
       const url=String(input);
       if(url.includes('/sanctum/csrf-cookie'))return new Response(null,{status:204});
       if(url.includes('/auth/me'))return envelope({id:1,roles:['SYS_ADMIN'],permissions:['distribution.view','distribution.update','distribution.schedule_rows.manage'].map(code=>({code,scope:'global'}))});
-      if(url.includes('/course-distribution/options'))return envelope({academic_years:[{id:1,code:'2026/2027',is_current:true}],clinical_periods:[],courses:[{id:3,code:'M1460',name_ar:'باطني',name_en:'Medicine',academic_level:'fourth'}],hospitals,unassigned_doctors:[]});
-      if(url.includes('/course-distribution/schedule?'))return envelope({rotation:{id:5,name:'Medicine',start_date:'2026-09-01',effective_end_date:'2026-09-14',duration_weeks:2},version:{id:6,status:'manual',updated_at:'2026-09-01'},blocks:[{id:7,from_week:1,to_week:1}],rows:[{id:9,row_type:'doctor',training_site_id:4,training_site:hospitals[0],person:doctor}],cells:[],subgroups:[],hospitals,unassigned_doctors:[]});
+      if(url.includes('/course-distribution/options'))return envelope({academic_years:[{id:1,code:'2026/2027',is_current:true}],clinical_periods:[{id:2,academic_year_id:1,name_ar:'الفترة الأولى',name_en:'First period',sequence:1,start_date:'2026-09-01',end_date:'2027-01-31',weeks_count:12,status:'active'}],courses:[{id:3,code:'M1460',name_ar:'باطني',name_en:'Medicine',academic_level:'fourth'}],hospitals,unassigned_doctors:[]});
+      if(url.includes('/course-distribution/schedule?'))return envelope({rotation:{id:5,name:'Medicine',start_date:'2026-09-01',effective_end_date:'2027-09-14',duration_weeks:2},version:{id:6,status:'manual',updated_at:'2026-09-01'},blocks:[{id:7,from_week:1,to_week:1}],rows:[{id:9,row_type:'doctor',training_site_id:4,training_site:hospitals[0],person:doctor}],cells:[],subgroups:[],hospitals,unassigned_doctors:[]});
       if(url.endsWith('/versions/6/rows')&&init?.method==='POST')return envelope({id:11});
       throw new Error(`Unmocked request: ${url}`);
     });
@@ -91,9 +115,9 @@ describe('clinical distribution phone workspace', () => {
     expect(within(dialog).getByRole('button',{name:'Dr Ahmad'})).toBeEnabled();
     await userEvent.selectOptions(hospitalSelect,'5');
     await userEvent.click(within(dialog).getByRole('button',{name:'Dr Ahmad'}));
-    await userEvent.click(within(dialog).getByRole('checkbox',{name:'Group follows the supervisor across all scheduled hospitals'}));
-    expect(within(dialog).getByText('Ahli Hospital: Tue')).toBeVisible();
-    expect(within(dialog).getByText('Hebron Hospital: Wed')).toBeVisible();
+    const followCheckbox = within(dialog).getByRole('checkbox',{name:'Group follows the supervisor across all scheduled hospitals'});
+    if (!(followCheckbox as HTMLInputElement).checked) await userEvent.click(followCheckbox);
+    expect(followCheckbox).toBeChecked();
     await userEvent.click(within(dialog).getByRole('button',{name:'Save row'}));
     await waitFor(()=>expect(fetchSpy.mock.calls.some(([url,init])=>String(url).endsWith('/versions/6/rows')&&init?.method==='POST'&&String(init.body).includes('"training_site_id":5'))).toBe(true));
     const saved=fetchSpy.mock.calls.find(([url,init])=>String(url).endsWith('/versions/6/rows')&&init?.method==='POST');
@@ -120,16 +144,12 @@ describe('clinical distribution phone workspace', () => {
     const startDate = () => screen.getByLabelText('Start date');
     expect(screen.queryByRole('combobox',{name:'Academic year'})).not.toBeInTheDocument();
     await userEvent.click(screen.getByRole('button',{name:'Year and period'}));
-    await userEvent.selectOptions(screen.getByRole('combobox',{name:'Clinical period'}),'2');
+    expect(screen.getByRole('combobox',{name:'Clinical period'})).toHaveValue('2');
+    expect(screen.queryByRole('option', {name:/Full year/})).not.toBeInTheDocument();
     await waitFor(() => expect(startDate()).toHaveValue('2026-11-01'));
     expect(startDate()).toHaveAttribute('min','2026-11-01');
     expect(startDate()).toHaveAttribute('max','2027-01-23');
     expect(screen.getByLabelText('Schedule duration')).toHaveTextContent('12 weeks');
-    await userEvent.selectOptions(screen.getByRole('combobox',{name:'Clinical period'}),'annual');
-    await waitFor(() => expect(screen.getByLabelText('Schedule duration')).toHaveTextContent('36 weeks'));
-    expect(startDate()).toHaveValue('2026-09-01');
-    await userEvent.selectOptions(screen.getByRole('combobox',{name:'Clinical period'}),'2');
-    await waitFor(() => expect(startDate()).toHaveValue('2026-11-01'));
     await userEvent.click(screen.getByRole('button',{name:'Year and period'}));
     fireEvent.change(startDate(), {target:{value:'2026-11-02'}});
     await userEvent.click(screen.getByRole('button',{name:'Create course schedule'}));
@@ -147,7 +167,7 @@ describe('clinical distribution phone workspace', () => {
     vi.spyOn(window,'fetch').mockImplementation(async input => {
       const url=String(input);
       if(url.includes('/auth/me'))return envelope({id:1,roles:['ADMIN_ASSISTANT'],permissions:['distribution.view',permission].map(code=>({code,scope:'global'}))});
-      if(url.includes('/course-distribution/options'))return envelope({academic_years:[{id:1,code:'2026/2027',is_current:true}],clinical_periods:[],courses:[{id:3,code:'M1460',name_ar:'باطني',name_en:'Medicine',academic_level:'fourth'}],hospitals:[],unassigned_doctors:[]});
+      if(url.includes('/course-distribution/options'))return envelope({academic_years:[{id:1,code:'2026/2027',is_current:true}],clinical_periods:[{id:2,academic_year_id:1,name_ar:'الفترة الأولى',name_en:'First period',sequence:1,start_date:'2026-09-01',end_date:'2027-01-31',weeks_count:12,status:'active'}],courses:[{id:3,code:'M1460',name_ar:'باطني',name_en:'Medicine',academic_level:'fourth'}],hospitals:[],unassigned_doctors:[]});
       if(url.includes('/course-distribution/schedule?'))return envelope({rotation:{id:5,name:'Medicine',start_date:'2026-09-01',duration_weeks:12},version:{id:6,status},blocks:[],rows:[],cells:[],subgroups:[],hospitals:[],unassigned_doctors:[]});
       throw new Error(`Unmocked request: ${url}`);
     });
