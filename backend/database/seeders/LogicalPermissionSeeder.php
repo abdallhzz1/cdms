@@ -136,6 +136,7 @@ class LogicalPermissionSeeder extends Seeder
             ],
             'RTA' => [
                 'students.view', 'grades.view', 'grades.create', 'grades.update',
+                'reports.view', 'reports.export',
                 'attendance.view', 'attendance.review', 'attendance.record', 'courses.view',
                 'university_lectures.manage',
                 'assessment.review',

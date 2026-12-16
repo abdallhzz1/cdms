@@ -30,6 +30,27 @@ function mockApi(exportResponse?:Response) {
 afterEach(()=>vi.restoreAllMocks());
 
 describe('ReportsDashboard',()=>{
+  it('shows gender counts only after choosing that report and applies the cohort filters',async()=>{
+    const fetchSpy=vi.spyOn(window,'fetch').mockImplementation(async input=>{
+      const url=String(input);
+      if(url.includes('/auth/me'))return envelope({id:2,roles:['RTA'],permissions:[{code:'reports.view',scope:'global'},{code:'reports.export',scope:'global'}]});
+      if(url.includes('/report-center/summary'))return envelope(summary);
+      if(url.includes('/student-gender-summary'))return envelope({female:2,male:1,unspecified:0,total:3,batches:[{academic_level:'fourth',batch_year:2023,female:2,male:1,unspecified:0,total:3}]});
+      if(url.includes('/preview'))return envelope(preview);
+      throw new Error(`Unexpected request: ${url}`);
+    });
+    renderWithProviders(<ReportsDashboard/>);
+    await waitFor(()=>expect(screen.getByText('طالب تجريبي')).toBeVisible());
+    expect(fetchSpy.mock.calls.some(([input])=>String(input).includes('/student-gender-summary'))).toBe(false);
+    await userEvent.selectOptions(screen.getByLabelText('Report'),'student_gender');
+    expect(await screen.findByRole('heading',{name:'Student counts by gender and cohort'})).toBeVisible();
+    expect(screen.queryByText('طالب تجريبي')).not.toBeInTheDocument();
+    expect(screen.queryByLabelText('Clinical period')).not.toBeInTheDocument();
+    expect(screen.getByRole('button',{name:'Female list'})).toBeVisible();
+    await userEvent.selectOptions(screen.getByLabelText('Clinical year'),'fourth');
+    await waitFor(()=>expect(fetchSpy.mock.calls.some(([input])=>String(input).includes('/student-gender-summary?')&&String(input).includes('academic_level=fourth'))).toBe(true));
+    expect(fetchSpy.mock.calls.some(([input])=>String(input).includes('/student_gender/preview'))).toBe(false);
+  });
   it('shows the twelve-week matrix report and passes course and version selection to export',async()=>{
     const report={key:'clinical_distribution_matrix',category:'clinical',title:'جدول التوزيع السريري',description:'جدول الأسابيع'};
     const weeks=Array.from({length:12},(_,i)=>({number:i+1,start:'2026-09-01',end:'2026-09-07',activity:''}));
