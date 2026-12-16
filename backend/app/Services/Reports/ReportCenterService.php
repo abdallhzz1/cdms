@@ -13,7 +13,9 @@ use App\Models\Person;
 use App\Models\QualityImprovementPlan;
 use App\Models\Student;
 use App\Models\StudentClinicalAssignment;
+use App\Models\StudentGroup;
 use App\Models\StudentGroupRoster;
+use App\Models\StudentSubgroup;
 use App\Services\DepartmentHeadCourseScope;
 use App\Services\Distribution\ClinicalScheduleDateCalculator;
 use Carbon\CarbonImmutable;
@@ -150,6 +152,12 @@ class ReportCenterService
             $period = ClinicalPeriod::find($filters['clinical_period_id']);
             $parts[] = 'الفترة: '.($period?->name_ar ?? $filters['clinical_period_id']);
         }
+        if (! empty($filters['student_group_id'])) {
+            $parts[] = 'المجموعة الرئيسية: '.(StudentGroup::find($filters['student_group_id'])?->name ?? $filters['student_group_id']);
+        }
+        if (! empty($filters['student_subgroup_id'])) {
+            $parts[] = 'المجموعة الفرعية: '.(StudentSubgroup::find($filters['student_subgroup_id'])?->name ?? $filters['student_subgroup_id']);
+        }
         if (! empty($filters['month_from']) && ! empty($filters['month_to'])) {
             $parts[] = 'الأشهر: '.$filters['month_from'].' — '.$filters['month_to'];
         }
@@ -164,6 +172,9 @@ class ReportCenterService
     {
         $query = Student::query()->with(['academicYear', 'groupRegistrationRosters.group']);
         $this->filterStudents($query, $filters);
+        $query->when($filters['student_group_id'] ?? null, fn ($students, $groupId) => $students->whereHas('groupRegistrationRosters', fn ($roster) => $roster
+            ->where('student_group_id', $groupId)
+            ->whereRaw('student_group_rosters.group_registration_cycle_id = (SELECT MAX(latest_roster.group_registration_cycle_id) FROM student_group_rosters AS latest_roster WHERE latest_roster.student_id = student_group_rosters.student_id)')));
         $rows = $query->orderBy('academic_level')->orderBy('full_name_ar')->get()->map(function (Student $student) {
             $roster = $student->groupRegistrationRosters->first();
 
@@ -184,18 +195,29 @@ class ReportCenterService
 
     private function groupRosters(array $filters): array
     {
-        $query = StudentGroupRoster::query()->with(['cycle.academicYear', 'student', 'group']);
+        $query = StudentGroupRoster::query()->with(['cycle.academicYear', 'student.currentGroupAssignments.subgroup', 'group']);
         $this->filterRosters($query, $filters);
-        $rows = $query->get()->sortBy(fn ($item) => ($item->cycle?->academicYear?->code ?? '').($item->group?->name ?? '').($item->student?->full_name_ar ?? ''))->map(fn ($item) => [
+        $query->when($filters['student_group_id'] ?? null, fn ($rosters, $groupId) => $rosters->where('student_group_id', $groupId));
+        $query->when($filters['student_subgroup_id'] ?? null, fn ($rosters, $subgroupId) => $rosters->whereHas('student.currentGroupAssignments', fn ($assignment) => $assignment
+            ->where('student_subgroup_id', $subgroupId)
+            ->whereColumn('student_group_assignments.student_group_id', 'student_group_rosters.student_group_id')
+            ->whereRaw('student_group_assignments.academic_year_id = (SELECT academic_year_id FROM group_registration_cycles WHERE id = student_group_rosters.group_registration_cycle_id)')));
+        $rows = $query->get()->sortBy(fn ($item) => ($item->cycle?->academicYear?->code ?? '').($item->group?->name ?? '').($item->student?->full_name_ar ?? ''))->map(function ($item) {
+            $assignment = $item->student?->currentGroupAssignments?->first(fn ($candidate) =>
+                (int) $candidate->student_group_id === (int) $item->student_group_id
+                && (int) $candidate->academic_year_id === (int) $item->cycle?->academic_year_id);
+            return [
             $item->cycle?->academicYear?->code,
             $this->level($item->cycle?->academic_level),
             $item->group?->name,
+            $assignment?->subgroup?->name,
             $item->student?->university_number,
             $item->student?->full_name_ar,
             $this->academicStatus($item->student?->academic_registration_status),
-        ]);
+            ];
+        });
 
-        return ['columns' => ['العام الأكاديمي', 'السنة السريرية', 'المجموعة الرئيسية', 'الرقم الجامعي', 'اسم الطالب', 'الحالة الأكاديمية'], 'rows' => $rows->values()->all()];
+        return ['columns' => ['العام الأكاديمي', 'السنة السريرية', 'المجموعة الرئيسية', 'المجموعة الفرعية', 'الرقم الجامعي', 'اسم الطالب', 'الحالة الأكاديمية'], 'rows' => $rows->values()->all()];
     }
 
     private function clinicalSchedule(array $filters): array

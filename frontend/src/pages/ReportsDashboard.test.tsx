@@ -7,14 +7,16 @@ import { renderWithProviders } from '@/test/renderWithProviders';
 const envelope = (data:unknown) => new Response(JSON.stringify({success:true,data,message:null,meta:{}}), {status:200,headers:{'Content-Type':'application/json'}});
 const summary = {
   academic_years:[{id:1,code:'2026-2027',is_current:true,status:'active'}],
+  groups:[{id:10,academic_year_id:1,academic_level:'fourth',name:'A',subgroups:[{id:101,name:'A1'},{id:102,name:'A2'}]}],
   metrics:{students:12,academically_registered:10,students_in_groups:8,students_in_published_schedule:7,active_supervisors:4,vacant_schedule_rows:1,course_reports_pending_approval:2},
   reports:[
     {key:'student_directory',category:'academic',title:'دليل الطلبة الأكاديمي',description:'بيانات الطلبة'},
+    {key:'group_rosters',category:'clinical',title:'قوائم مجموعات الطلبة',description:'قوائم الطلبة'},
     {key:'data_gaps',category:'monitoring',title:'نواقص البيانات والتشغيل',description:'الحالات التي تحتاج متابعة'},
   ],
   generated_at:'2026-08-25T10:00:00+03:00',
 };
-const preview = {definition:summary.reports[1],columns:['نوع النقص','الاسم'],rows:[['طالب دون مجموعة','طالب تجريبي']],total:1,preview_limit:20};
+const preview = {definition:summary.reports[2],columns:['نوع النقص','الاسم'],rows:[['طالب دون مجموعة','طالب تجريبي']],total:1,preview_limit:20};
 
 function mockApi(exportResponse?:Response) {
   return vi.spyOn(window,'fetch').mockImplementation(async(input)=>{
@@ -50,6 +52,23 @@ describe('ReportsDashboard',()=>{
     await userEvent.selectOptions(screen.getByLabelText('Clinical year'),'fourth');
     await waitFor(()=>expect(fetchSpy.mock.calls.some(([input])=>String(input).includes('/student-gender-summary?')&&String(input).includes('academic_level=fourth'))).toBe(true));
     expect(fetchSpy.mock.calls.some(([input])=>String(input).includes('/student_gender/preview'))).toBe(false);
+  });
+  it('filters directory by main group and rosters by main group and subgroup for preview and export',async()=>{
+    const fetchSpy=mockApi();
+    Object.defineProperty(URL,'createObjectURL',{configurable:true,value:vi.fn(()=> 'blob:groups')});
+    Object.defineProperty(URL,'revokeObjectURL',{configurable:true,value:vi.fn()});
+    vi.spyOn(HTMLAnchorElement.prototype,'click').mockImplementation(()=>undefined);
+    renderWithProviders(<ReportsDashboard/>);
+    await userEvent.selectOptions(await screen.findByLabelText('Report'),'student_directory');
+    expect(screen.queryByLabelText('Clinical period')).not.toBeInTheDocument();
+    await userEvent.selectOptions(screen.getByLabelText('Main group'),'10');
+    await waitFor(()=>expect(fetchSpy.mock.calls.some(([url])=>String(url).includes('/student_directory/preview?')&&String(url).includes('student_group_id=10'))).toBe(true));
+    await userEvent.selectOptions(screen.getByLabelText('Report'),'group_rosters');
+    await userEvent.selectOptions(screen.getByLabelText('Main group'),'10');
+    await userEvent.selectOptions(screen.getByLabelText('Subgroup'),'101');
+    await waitFor(()=>expect(fetchSpy.mock.calls.some(([url])=>String(url).includes('/group_rosters/preview?')&&String(url).includes('student_group_id=10')&&String(url).includes('student_subgroup_id=101'))).toBe(true));
+    await userEvent.click(screen.getByRole('button',{name:'Excel'}));
+    await waitFor(()=>expect(fetchSpy.mock.calls.some(([url])=>String(url).includes('/group_rosters/export?')&&String(url).includes('student_group_id=10')&&String(url).includes('student_subgroup_id=101'))).toBe(true));
   });
   it('shows the twelve-week matrix report and passes course and version selection to export',async()=>{
     const report={key:'clinical_distribution_matrix',category:'clinical',title:'جدول التوزيع السريري',description:'جدول الأسابيع'};

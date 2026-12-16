@@ -9,6 +9,8 @@ use App\Http\Responses\ApiResponse;
 use App\Models\AcademicYear;
 use App\Models\ClinicalPeriod;
 use App\Models\Student;
+use App\Models\StudentGroup;
+use App\Models\StudentGroupRoster;
 use App\Services\Reports\ReportCenterService;
 use Barryvdh\DomPDF\Facade\Pdf;
 use Illuminate\Http\JsonResponse;
@@ -23,11 +25,19 @@ class ReportCenterController extends Controller
     public function summary(Request $request): JsonResponse
     {
         $filters = $this->filters($request);
+        $rosters = StudentGroupRoster::query();
+        app(\App\Services\DepartmentHeadCourseScope::class)->rosters($rosters);
+        $rosters->when($filters['academic_year_id'] ?? null, fn ($query, $yearId) => $query->whereHas('cycle', fn ($cycle) => $cycle->where('academic_year_id', $yearId)))
+            ->when($filters['academic_level'] ?? null, fn ($query, $level) => $query->whereHas('cycle', fn ($cycle) => $cycle->where('academic_level', $level)));
 
         return ApiResponse::success([
             'academic_years' => AcademicYear::query()->orderByDesc('start_date')->get(['id', 'code', 'is_current', 'status']),
             'clinical_periods' => ClinicalPeriod::query()->orderBy('academic_year_id')->orderBy('sequence')->get(['id', 'academic_year_id', 'code', 'name_ar', 'name_en', 'sequence']),
             'courses' => app(\App\Services\DepartmentHeadCourseScope::class)->courses(\App\Models\Course::query())->orderBy('code')->get(['id', 'code', 'name_ar', 'name_en', 'academic_level']),
+            'groups' => StudentGroup::query()->whereIn('id', $rosters->select('student_group_id'))
+                ->with(['subgroups' => fn ($query) => $query->orderBy('name')->select('id', 'student_group_id', 'name')])
+                ->orderBy('academic_year_id')->orderBy('academic_level')->orderBy('name')
+                ->get(['id', 'academic_year_id', 'academic_level', 'name']),
             'metrics' => $this->reports->summary($filters),
             'reports' => $this->reports->catalog(),
             'generated_at' => now()->toIso8601String(),
@@ -210,6 +220,8 @@ class ReportCenterController extends Controller
         $rules = [
             'academic_year_id' => ['nullable', 'integer', 'exists:academic_years,id'],
             'academic_level' => ['nullable', 'in:fourth,fifth,sixth'],
+            'student_group_id' => ['nullable', 'integer', 'exists:student_groups,id'],
+            'student_subgroup_id' => ['nullable', 'integer', 'exists:student_subgroups,id'],
             'clinical_period_id' => ['nullable', 'integer', 'exists:clinical_periods,id'],
             'course_id' => ['nullable', 'integer', 'exists:courses,id'],
             'schedule_version' => ['nullable', 'in:working,published'],

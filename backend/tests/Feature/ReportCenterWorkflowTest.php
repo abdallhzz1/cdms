@@ -4,12 +4,17 @@ namespace Tests\Feature;
 
 use App\Models\AcademicYear;
 use App\Models\DistributionVersion;
+use App\Models\GroupRegistrationCycle;
 use App\Models\Permission;
 use App\Models\Role;
 use App\Models\Rotation;
 use App\Models\RotationBlock;
 use App\Models\Student;
 use App\Models\StudentClinicalAssignment;
+use App\Models\StudentGroup;
+use App\Models\StudentGroupAssignment;
+use App\Models\StudentGroupRoster;
+use App\Models\StudentSubgroup;
 use App\Models\TrainingSite;
 use App\Models\User;
 use App\Exports\ClinicalTrainingSitesExport;
@@ -59,6 +64,47 @@ class ReportCenterWorkflowTest extends TestCase
             ->assertJsonPath('data.total', 1)
             ->assertJsonPath('data.rows.0.0', '22210466')
             ->assertJsonPath('data.rows.0.1', 'طالب تجريبي');
+    }
+
+    public function test_directory_and_roster_group_filters_match_current_membership(): void
+    {
+        $cycle = GroupRegistrationCycle::create([
+            'academic_year_id' => $this->year->id,
+            'academic_level' => 'fourth',
+            'public_id' => (string) \Illuminate\Support\Str::uuid(),
+            'status' => 'closed',
+            'default_capacity' => 20,
+            'main_group_codes' => ['A', 'B'],
+        ]);
+        $groupA = StudentGroup::factory()->create(['academic_year_id' => $this->year->id, 'academic_level' => 'fourth', 'name' => 'A']);
+        $groupB = StudentGroup::factory()->create(['academic_year_id' => $this->year->id, 'academic_level' => 'fourth', 'name' => 'B']);
+        $a1 = StudentSubgroup::factory()->create(['student_group_id' => $groupA->id, 'name' => 'A1']);
+        $a2 = StudentSubgroup::factory()->create(['student_group_id' => $groupA->id, 'name' => 'A2']);
+        $b1 = StudentSubgroup::factory()->create(['student_group_id' => $groupB->id, 'name' => 'B1']);
+        $students = Student::query()->where('academic_year_id', $this->year->id)->get();
+        $students->push(Student::factory()->create(['academic_year_id' => $this->year->id, 'academic_level' => 'fourth']));
+        $students->push(Student::factory()->create(['academic_year_id' => $this->year->id, 'academic_level' => 'fourth']));
+        foreach ([[$students[0], $groupA, $a1], [$students[1], $groupA, $a2], [$students[2], $groupB, $b1]] as [$student, $group, $subgroup]) {
+            StudentGroupRoster::create(['group_registration_cycle_id' => $cycle->id, 'student_id' => $student->id, 'student_group_id' => $group->id]);
+            StudentGroupAssignment::factory()->create(['student_id' => $student->id, 'academic_year_id' => $this->year->id, 'student_group_id' => $group->id, 'student_subgroup_id' => $subgroup->id, 'valid_until' => null]);
+        }
+
+        $summary = $this->actingAs($this->reporter)->getJson("/api/v1/report-center/summary?academic_year_id={$this->year->id}")->assertOk();
+        $summary->assertJsonFragment(['id' => $a1->id, 'name' => 'A1']);
+        $summary->assertJsonFragment(['id' => $groupA->id, 'name' => 'A']);
+
+        $directory = $this->getJson("/api/v1/report-center/student_directory/preview?academic_year_id={$this->year->id}&student_group_id={$groupA->id}")->assertOk();
+        $directory->assertJsonPath('data.total', 2);
+
+        $roster = $this->getJson("/api/v1/report-center/group_rosters/preview?academic_year_id={$this->year->id}&student_group_id={$groupA->id}&student_subgroup_id={$a1->id}")->assertOk();
+        $roster->assertJsonPath('data.total', 1)
+            ->assertJsonPath('data.rows.0.2', 'A')
+            ->assertJsonPath('data.rows.0.3', 'A1')
+            ->assertJsonPath('data.rows.0.4', $students[0]->university_number);
+        $this->getJson("/api/v1/report-center/group_rosters/preview?academic_year_id={$this->year->id}&student_group_id={$groupA->id}&student_subgroup_id={$b1->id}")
+            ->assertOk()->assertJsonPath('data.total', 0);
+        $this->get("/api/v1/report-center/group_rosters/export?format=xlsx&academic_year_id={$this->year->id}&student_group_id={$groupA->id}&student_subgroup_id={$a1->id}")
+            ->assertOk();
     }
 
     public function test_report_center_exports_branded_excel_and_pdf(): void
