@@ -25,7 +25,11 @@ class ClinicalFinancialCalculationController extends Controller
             'clinical_period_id' => ['nullable', 'integer', 'exists:clinical_periods,id'],
         ]);
 
-        $published = DistributionVersion::query()->where('status', 'published')->where('is_current', true);
+        // Both tables have a `status` column. Qualify joined filters to avoid
+        // SQLSTATE[23000]/1052 when loading the year and period selectors.
+        $published = DistributionVersion::query()
+            ->where('distribution_versions.status', 'published')
+            ->where('distribution_versions.is_current', true);
         $yearIds = (clone $published)->join('rotations', 'rotations.id', '=', 'distribution_versions.rotation_id')
             ->whereNotNull('rotations.clinical_period_id')->distinct()->pluck('rotations.academic_year_id');
         $years = AcademicYear::whereIn('id', $yearIds)->orderByDesc('start_date')->get(['id', 'code', 'is_current']);

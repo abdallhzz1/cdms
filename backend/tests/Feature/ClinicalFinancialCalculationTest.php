@@ -56,6 +56,9 @@ class ClinicalFinancialCalculationTest extends TestCase
         $role->permissions()->attach(Permission::where('code', 'finance.clinical_calculation.view')->firstOrFail()->id, ['scope_type' => 'global']);
         $viewer = User::factory()->create();
         $viewer->roles()->attach($role);
+        $this->actingAs($viewer)->getJson('/api/v1/finance/clinical-calculation')->assertOk()
+            ->assertJsonPath('data.selection.academic_year_id', $year->id)
+            ->assertJsonPath('data.selection.clinical_period_id', $period->id);
         $this->actingAs($viewer)->getJson($url)->assertOk()
             ->assertJsonCount(1, 'data.supervisors')
             ->assertJsonPath('data.supervisors.0.weeks_count', 1)
