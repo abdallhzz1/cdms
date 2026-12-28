@@ -66,5 +66,27 @@ class ClinicalFinancialCalculationTest extends TestCase
             ->assertJsonPath('data.supervisors.0.weeks.0.days.0.date', '2026-09-06')
             ->assertJsonPath('data.supervisors.0.weeks.0.days.2.sites.0.id', $siteA->id)
             ->assertJsonPath('data.supervisors.0.weeks.0.days.3.sites.0.id', $siteB->id);
+
+        $secondPeriod = ClinicalPeriod::create(['academic_year_id' => $year->id, 'code' => 'P2', 'name_ar' => 'الفترة الثانية', 'sequence' => 2, 'start_date' => '2026-12-05', 'end_date' => '2027-02-26']);
+        $secondRotation = Rotation::factory()->create(['academic_year_id' => $year->id, 'clinical_period_id' => $secondPeriod->id, 'course_id' => $course->id, 'schedule_scope' => 'period', 'academic_level' => 'fourth', 'start_date' => '2026-12-05', 'duration_weeks' => 12]);
+        $secondVersion = DistributionVersion::create(['rotation_id' => $secondRotation->id, 'name' => 'Published 2', 'status' => 'published', 'is_current' => true]);
+        $secondRow = CourseScheduleRow::create(['distribution_version_id' => $secondVersion->id, 'row_type' => 'doctor', 'person_id' => $person->id, 'training_site_id' => $siteA->id,
+            'workplace_schedule' => ['site_ids' => [$siteA->id], 'locations' => [
+                ['training_site_id' => $siteA->id, 'valid_from' => '2026-12-05', 'valid_until' => '2026-12-11', 'days' => ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday']],
+            ]],
+        ]);
+        $secondBlock = RotationBlock::factory()->create(['rotation_id' => $secondRotation->id, 'from_week' => 1, 'to_week' => 1]);
+        CourseScheduleCell::create(['distribution_version_id' => $secondVersion->id, 'course_schedule_row_id' => $secondRow->id, 'rotation_block_id' => $secondBlock->id, 'student_subgroup_id' => $subgroup->id]);
+
+        $this->actingAs($viewer)->getJson("/api/v1/finance/clinical-calculation?academic_year_id={$year->id}&clinical_period_id=all")
+            ->assertOk()->assertJsonCount(2, 'data.periods')->assertJsonCount(1, 'data.supervisors')
+            ->assertJsonPath('data.selection.clinical_period_id', 'all')
+            ->assertJsonPath('data.supervisors.0.weeks_count', 2)
+            ->assertJsonPath('data.supervisors.0.days_count', 10)
+            ->assertJsonPath('data.supervisors.0.weeks.0.periods.0.id', $period->id)
+            ->assertJsonPath('data.supervisors.0.weeks.1.periods.0.id', $secondPeriod->id);
+        $this->actingAs($viewer)->getJson("/api/v1/finance/clinical-calculation?academic_year_id={$year->id}&clinical_period_id={$secondPeriod->id}")
+            ->assertOk()->assertJsonPath('data.supervisors.0.weeks_count', 1)
+            ->assertJsonPath('data.supervisors.0.days_count', 5);
     }
 }

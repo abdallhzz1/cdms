@@ -13,12 +13,12 @@ type LocalName = { name_ar: string; name_en?: string | null };
 type Course = LocalName & { id: number; code: string };
 type Site = LocalName & { id: number };
 type DutyDay = { date: string; sites: Site[]; courses: Course[] };
-type DutyWeek = { start_date: string; end_date: string; week_numbers: number[]; days_count: number; days: DutyDay[] };
+type DutyWeek = { start_date: string; end_date: string; week_numbers: number[]; periods: (LocalName & { id: number })[]; days_count: number; days: DutyDay[] };
 type Supervisor = LocalName & { id: number; weeks_count: number; days_count: number; weeks: DutyWeek[] };
 type Data = {
   years: { id: number; code: string }[];
   periods: (LocalName & { id: number; sequence: number })[];
-  selection: { academic_year_id: number | null; clinical_period_id: number | null };
+  selection: { academic_year_id: number | null; clinical_period_id: number | 'all' | null };
   supervisors: Supervisor[];
 };
 
@@ -29,7 +29,7 @@ export function ClinicalFinancialCalculationPage() {
   const { locale, t } = useI18n();
   const ar = locale === 'ar';
   const [yearId, setYearId] = useState<number | null>(null);
-  const [periodId, setPeriodId] = useState<number | null>(null);
+  const [periodId, setPeriodId] = useState<number | 'all' | null>(null);
   const [supervisorId, setSupervisorId] = useState<number | null>(null);
   const [search, setSearch] = useState('');
   const query = useQuery({
@@ -80,8 +80,9 @@ export function ClinicalFinancialCalculationPage() {
         <label className="block">
           <span className="mb-1.5 block text-xs font-bold text-slate-600">{ar ? 'الفترة السريرية' : 'Clinical period'}</span>
           <select className={selectClass} value={periodId ?? data?.selection.clinical_period_id ?? ''} onChange={(event) => {
-            setPeriodId(Number(event.target.value)); setSupervisorId(null);
+            setPeriodId(event.target.value === 'all' ? 'all' : Number(event.target.value)); setSupervisorId(null);
           }}>
+            <option value="all">{ar ? 'جميع الفترات السريرية' : 'All clinical periods'}</option>
             {(data?.periods ?? []).map((period) => <option key={period.id} value={period.id}>{name(period)}</option>)}
           </select>
         </label>
@@ -94,10 +95,6 @@ export function ClinicalFinancialCalculationPage() {
     {query.isLoading ? <LoadingState /> : query.isError ? <ErrorState onRetry={() => query.refetch()} /> : !data?.supervisors.length
       ? <EmptyState title={ar ? 'لا توجد تكليفات منشورة' : 'No published assignments'} message={ar ? 'لا توجد أسابيع عمل لمشرفين في الفترة المختارة.' : 'No supervisor duty weeks in the selected period.'} />
       : <>
-        <div className="grid grid-cols-2 gap-3 sm:max-w-lg">
-          <Metric label={ar ? 'المشرفون' : 'Supervisors'} value={count(data.supervisors.length)} />
-          <Metric label={ar ? 'أيام العمل المجدولة' : 'Scheduled duty days'} value={count(data.supervisors.reduce((sum, person) => sum + person.days_count, 0))} />
-        </div>
         <div className="grid min-w-0 gap-4 lg:grid-cols-[minmax(220px,300px)_minmax(0,1fr)]">
           <section className="min-w-0 overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
             <h2 className="border-b border-slate-100 px-4 py-3 text-sm font-bold text-slate-800">{ar ? 'المشرفون' : 'Supervisors'}</h2>
@@ -121,7 +118,7 @@ export function ClinicalFinancialCalculationPage() {
             <div className="divide-y divide-slate-100">
               {selected.weeks.map((week) => <details key={`${week.start_date}-${week.end_date}`} className="group px-4 py-3 sm:px-5">
                 <summary className="flex cursor-pointer list-none flex-wrap items-center justify-between gap-2 marker:hidden">
-                  <span className="flex min-w-0 items-center gap-2"><CalendarDays className="h-4 w-4 shrink-0 text-teal-700" /><span><strong className="block text-sm text-slate-900">{ar ? 'الأسبوع' : 'Week'} {week.week_numbers.map(count).join('، ')}</strong><span className="text-xs text-slate-500" dir="ltr">{date(week.start_date)} – {date(week.end_date)}</span></span></span>
+                  <span className="flex min-w-0 items-center gap-2"><CalendarDays className="h-4 w-4 shrink-0 text-teal-700" /><span><strong className="block text-sm text-slate-900">{ar ? 'الأسبوع' : 'Week'} {week.week_numbers.map(count).join('، ')}</strong>{periodId === 'all' && <span className="block text-xs text-slate-600">{week.periods.map(name).join('، ')}</span>}<span className="text-xs text-slate-500" dir="ltr">{date(week.start_date)} – {date(week.end_date)}</span></span></span>
                   <span className="flex items-center gap-2"><span className="rounded-full bg-slate-100 px-2.5 py-1 text-xs font-semibold text-slate-700">{count(week.days_count)} {ar ? 'أيام' : 'days'}</span><ChevronDown className="h-4 w-4 text-slate-500 transition-transform group-open:rotate-180" /></span>
                 </summary>
                 <div className="mt-3 space-y-1.5">
@@ -137,8 +134,4 @@ export function ClinicalFinancialCalculationPage() {
         </div>
       </>}
   </div>;
-}
-
-function Metric({ label, value }: { label: string; value: string }) {
-  return <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm"><p className="text-xs text-slate-500">{label}</p><strong className="mt-1 block text-xl text-slate-900">{value}</strong></div>;
 }

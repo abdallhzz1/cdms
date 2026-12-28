@@ -22,7 +22,7 @@ class ClinicalFinancialCalculationController extends Controller
     {
         $filters = $request->validate([
             'academic_year_id' => ['nullable', 'integer', 'exists:academic_years,id'],
-            'clinical_period_id' => ['nullable', 'integer', 'exists:clinical_periods,id'],
+            'clinical_period_id' => ['nullable', 'string', 'regex:/^(all|[1-9][0-9]*)$/'],
         ]);
 
         // Both tables have a `status` column. Qualify joined filters to avoid
@@ -41,19 +41,21 @@ class ClinicalFinancialCalculationController extends Controller
         $periods = ClinicalPeriod::whereIn('id', $periodIds)->orderBy('sequence')->get(['id', 'name_ar', 'name_en', 'start_date', 'end_date', 'sequence']);
         $today = now()->toDateString();
         $currentPeriod = $periods->first(fn ($period) => $period->start_date?->toDateString() <= $today && $period->end_date?->toDateString() >= $today);
-        $periodId = (int) ($filters['clinical_period_id'] ?? ($currentPeriod?->id ?? $periods->first()?->id ?? 0));
-        if ($periodId && ! $periods->contains('id', $periodId)) {
+        $requestedPeriod = $filters['clinical_period_id'] ?? null;
+        $periodId = $requestedPeriod === 'all' ? 'all' : (int) ($requestedPeriod ?? ($currentPeriod?->id ?? $periods->first()?->id ?? 0));
+        if ($periodId !== 'all' && $periodId && ! $periods->contains('id', $periodId)) {
             $periodId = (int) ($periods->first()?->id ?? 0);
         }
 
-        if (! $yearId || ! $periodId) {
+        if (! $yearId || $periods->isEmpty()) {
             return ApiResponse::success(['years' => $years, 'periods' => $periods,
                 'selection' => ['academic_year_id' => $yearId ?: null, 'clinical_period_id' => $periodId ?: null], 'supervisors' => []]);
         }
 
         $versions = (clone $published)->whereHas('rotation', fn ($query) => $query
-            ->where('academic_year_id', $yearId)->where('clinical_period_id', $periodId))
-            ->with(['rotation.course:id,code,name_ar,name_en', 'breaks'])->get()->keyBy('id');
+            ->where('academic_year_id', $yearId)->whereNotNull('clinical_period_id')
+            ->when($periodId !== 'all', fn ($rotation) => $rotation->where('clinical_period_id', $periodId)))
+            ->with(['rotation.course:id,code,name_ar,name_en', 'rotation.clinicalPeriod:id,name_ar,name_en', 'breaks'])->get()->keyBy('id');
         $sites = TrainingSite::query()->get(['id', 'name_ar', 'name_en'])->keyBy('id');
         $cells = CourseScheduleCell::query()->whereIn('distribution_version_id', $versions->keys())
             ->whereHas('courseScheduleRow', fn ($query) => $query->where('row_type', 'doctor'))
@@ -99,8 +101,10 @@ class ClinicalFinancialCalculationController extends Controller
                         $end = $dates->calculateClinicalBlockEndDate($version->rotation->start_date, $weekNumber, $version->breaks);
                         $weekKey = $start.'|'.$end;
                         $week = &$results[$personId]['weeks'][$weekKey];
-                        $week ??= ['start_date' => $start, 'end_date' => $end, 'week_numbers' => [], 'days' => [], 'courses' => []];
+                        $week ??= ['start_date' => $start, 'end_date' => $end, 'week_numbers' => [], 'days' => [], 'courses' => [], 'periods' => []];
                         $week['week_numbers'][$weekNumber] = $weekNumber;
+                        $period = $version->rotation->clinicalPeriod;
+                        if ($period) $week['periods'][$period->id] = $period->only('id', 'name_ar', 'name_en');
                         $course = $version->rotation->course;
                         if ($course) $week['courses'][$course->id] = $course->only('id', 'code', 'name_ar', 'name_en');
                         foreach ($scheduled as $date) {
@@ -125,6 +129,7 @@ class ClinicalFinancialCalculationController extends Controller
                     return $day;
                 })->values()->all();
                 $week['courses'] = array_values($week['courses']);
+                $week['periods'] = array_values($week['periods']);
                 ksort($week['week_numbers']);
                 $week['week_numbers'] = array_values($week['week_numbers']);
                 $week['days_count'] = count($week['days']);
