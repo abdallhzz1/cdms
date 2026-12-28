@@ -17,6 +17,7 @@ use App\Http\Controllers\Api\V1\ClinicalAssessmentController;
 use App\Http\Controllers\Api\V1\ClinicalAssessmentReviewController;
 use App\Http\Controllers\Api\V1\ClinicalAssessmentTemplateController;
 use App\Http\Controllers\Api\V1\ClinicalFieldMonitoringController;
+use App\Http\Controllers\Api\V1\ClinicalFinancialCalculationController;
 use App\Http\Controllers\Api\V1\ClinicalQrAttendanceController;
 use App\Http\Controllers\Api\V1\ClinicalSessionController;
 use App\Http\Controllers\Api\V1\ClinicalSupervisorController;
@@ -564,6 +565,7 @@ Route::prefix('v1')->name('api.v1.')->group(function () {
         Route::get('meeting-repositories/{meetingRepository}/files/{file}/download', [MeetingRepositoryController::class, 'downloadFile'])->middleware('permission:meetings.manage');
         Route::delete('meeting-repositories/{meetingRepository}/files/{file}', [MeetingRepositoryController::class, 'destroyFile'])->middleware('permission:meetings.manage');
         Route::get('confidential-financial-vaults', [ConfidentialFinancialVaultController::class, 'index'])->middleware('permission:confidential_finance.manage');
+        Route::get('finance/clinical-calculation', [ClinicalFinancialCalculationController::class, 'index'])->middleware('permission:finance.clinical_calculation.view');
         Route::post('confidential-financial-vaults', [ConfidentialFinancialVaultController::class, 'store'])->middleware('permission:confidential_finance.manage');
         Route::get('confidential-financial-vaults/{confidentialFinancialVault}', [ConfidentialFinancialVaultController::class, 'show'])->middleware('permission:confidential_finance.manage');
         Route::put('confidential-financial-vaults/{confidentialFinancialVault}', [ConfidentialFinancialVaultController::class, 'update'])->middleware('permission:confidential_finance.manage');

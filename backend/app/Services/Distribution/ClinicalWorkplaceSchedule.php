@@ -111,14 +111,14 @@ class ClinicalWorkplaceSchedule
         return $match;
     }
 
-    public function rowSiteDates(CourseScheduleRow $row, Person $person, DistributionVersion $version, RotationBlock $block, int $siteId, ?array $weekdays = null): array
+    public function rowSiteDates(CourseScheduleRow $row, Person $person, DistributionVersion $version, RotationBlock $block, int $siteId, ?array $weekdays = null, ?array $knownSchedules = null): array
     {
         $version->loadMissing('rotation', 'breaks');
         if ($row->workplace_schedule) return collect($this->locations($row, $block, $version))->where('training_site_id', $siteId)
             ->flatMap(fn ($location) => $location['scheduled_dates'])->unique()->values()->all();
         $start = $this->dates->calculateClinicalBlockStartDate($version->rotation->start_date, (int) $block->from_week, $version->breaks);
         $end = $this->dates->calculateClinicalBlockEndDate($version->rotation->start_date, (int) $block->to_week, $version->breaks);
-        $schedules = collect($this->schedules->schedules($person));
+        $schedules = collect($knownSchedules ?? $this->schedules->schedules($person));
         if ($schedules->isEmpty()) return $this->datesForLocations([['valid_from'=>$start,'valid_until'=>$end,'days'=>$weekdays ?: SupervisorWorkScheduleService::DAYS]],$start,$end,$version->breaks);
         $locations = $schedules->where('training_site_id',$siteId)->map(fn ($item)=>[
             'valid_from'=>$item['valid_from'] ?: $start,'valid_until'=>$item['valid_until'] ?: $end,

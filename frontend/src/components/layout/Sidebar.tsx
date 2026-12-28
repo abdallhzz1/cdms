@@ -50,7 +50,8 @@ export function Sidebar({ isOpenMobile, onCloseMobile, isCollapsed = false, onTo
       ],
     };
     if (isBasicOnly) {
-      return [{ ...basicNavigation, items: [...basicNavigation.items, eventsItem] },
+      return [{ ...basicNavigation, items: [...basicNavigation.items, eventsItem,
+        ...(can('finance.clinical_calculation.view') ? [{ path: '/finance/clinical-calculation', label: locale === 'ar' ? 'الاحتساب المالي' : 'Clinical Financial Calculation', icon: BarChart3, permission: 'finance.clinical_calculation.view' }] : [])] },
         { title: locale === 'ar' ? 'حسابي' : 'My Account', items: [{path:'/profile', label:locale==='ar'?'ملفي الشخصي':'My Profile',icon:Users}] }];
     }
     // If user is purely a Supervisor and has no administrative roles
@@ -65,6 +66,7 @@ export function Sidebar({ isOpenMobile, onCloseMobile, isCollapsed = false, onTo
             { path: '/supervisor/assessments', label: locale === 'ar' ? 'تقييمات الطلبة' : 'Student Assessments', icon: ClipboardCheck, customCheck: () => can('supervisor.workspace.view') && can('assessment.create') },
             { path: '/supervisor/osce', label: locale === 'ar' ? 'OSCE النهائي' : 'Final OSCE', icon: ClipboardCheck, customCheck: () => can('supervisor.workspace.view') && can('assessment.create') },
             eventsItem,
+            ...(can('finance.clinical_calculation.view') ? [{ path: '/finance/clinical-calculation', label: locale === 'ar' ? 'الاحتساب المالي' : 'Clinical Financial Calculation', icon: BarChart3, permission: 'finance.clinical_calculation.view' }] : []),
             { path: '/advising', label: locale === 'ar' ? 'الإرشاد الأكاديمي' : 'Academic Advising', icon: GraduationCap, permission: 'advising.view' },
           ]
         },
@@ -143,6 +145,7 @@ export function Sidebar({ isOpenMobile, onCloseMobile, isCollapsed = false, onTo
           { path: '/inbox', label: locale === 'ar' ? 'المراسلات' : 'Mail', icon: MessagesSquare, permission: 'correspondence.view' },
           { path: '/meetings', label: locale === 'ar' ? 'محاضر الاجتماعات' : 'Meetings', icon: Calendar, permission: 'meetings.manage' },
           { path: '/finance/confidential-documents', label: locale === 'ar' ? 'الخزنة المالية السرية' : 'Confidential Finance Vault', icon: LockKeyhole, permission: 'confidential_finance.manage' },
+          { path: '/finance/clinical-calculation', label: locale === 'ar' ? 'الاحتساب المالي' : 'Clinical Financial Calculation', icon: BarChart3, permission: 'finance.clinical_calculation.view' },
           { path: '/tasks', label: locale === 'ar' ? 'المهام والتكليفات' : 'Tasks', icon: FolderGit2, permission: 'tasks.view' },
         ]
       },

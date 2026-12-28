@@ -351,6 +351,7 @@ const ar: typeof en = {
     audit_view: { description: 'عرض السجل' },
     settings_manage: { description: 'إعدادات النظام' },
     confidential_finance_manage: { description: 'دخول وإدارة الخزنة المالية السرية' },
+    finance_clinical_calculation_view: { description: 'عرض أسابيع وأيام عمل المشرفين للاحتساب المالي' },
     student_policies_view: { description: 'عرض سياسات وتعهدات الطلبة' },
     student_policies_manage: { description: 'إدارة سياسات وتعهدات الطلبة' },
     student_events_view: { description: 'عرض فعاليات الكلية وكشوف حضورها' },

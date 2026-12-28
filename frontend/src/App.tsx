@@ -59,6 +59,7 @@ import { MeetingsPage } from '@/pages/MeetingsPage';
 import { MeetingDetailsPage } from '@/pages/MeetingDetailsPage';
 import { MeetingRepositoriesPage } from '@/pages/MeetingRepositoriesPage';
 import { ConfidentialFinancialVaultsPage } from '@/pages/ConfidentialFinancialVaultsPage';
+import { ClinicalFinancialCalculationPage } from '@/pages/ClinicalFinancialCalculationPage';
 import { AcademicCalendarPage } from '@/pages/AcademicCalendarPage';
 import { EvaluationFormsPage } from '@/pages/EvaluationFormsPage';
 import { ExternalElectivesPage } from '@/pages/ExternalElectivesPage';
@@ -274,6 +275,7 @@ export function App() {
                 <Route path="/meetings" element={<MeetingsPage />} />
                 <Route path="/meetings/repositories" element={<MeetingRepositoriesPage />} />
                 <Route path="/finance/confidential-documents" element={<ProtectedRoute requiredPermission="confidential_finance.manage"><ConfidentialFinancialVaultsPage /></ProtectedRoute>} />
+                <Route path="/finance/clinical-calculation" element={<ProtectedRoute requiredPermission="finance.clinical_calculation.view"><ClinicalFinancialCalculationPage /></ProtectedRoute>} />
                 <Route path="/meetings/:id" element={<MeetingDetailsPage />} />
                 <Route path="/academic/calendar" element={<ProtectedRoute requiredPermission="academic_years.view"><AcademicCalendarPage /></ProtectedRoute>} />
 
