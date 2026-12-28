@@ -70,11 +70,10 @@ class ClinicalFinancialCalculationTest extends TestCase
         $secondPeriod = ClinicalPeriod::create(['academic_year_id' => $year->id, 'code' => 'P2', 'name_ar' => 'الفترة الثانية', 'sequence' => 2, 'start_date' => '2026-12-05', 'end_date' => '2027-02-26']);
         $secondRotation = Rotation::factory()->create(['academic_year_id' => $year->id, 'clinical_period_id' => $secondPeriod->id, 'course_id' => $course->id, 'schedule_scope' => 'period', 'academic_level' => 'fourth', 'start_date' => '2026-12-05', 'duration_weeks' => 12]);
         $secondVersion = DistributionVersion::create(['rotation_id' => $secondRotation->id, 'name' => 'Published 2', 'status' => 'published', 'is_current' => true]);
-        $secondRow = CourseScheduleRow::create(['distribution_version_id' => $secondVersion->id, 'row_type' => 'doctor', 'person_id' => $person->id, 'training_site_id' => $siteA->id,
-            'workplace_schedule' => ['site_ids' => [$siteA->id], 'locations' => [
-                ['training_site_id' => $siteA->id, 'valid_from' => '2026-12-05', 'valid_until' => '2026-12-11', 'days' => ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday']],
-            ]],
-        ]);
+        foreach (['sunday', 'monday', 'tuesday'] as $day) $person->availabilities()->create(['training_site_id' => $siteA->id, 'day' => $day, 'status' => 'work', 'available_from' => '2026-12-05', 'available_until' => '2026-12-11']);
+        foreach (['wednesday', 'thursday'] as $day) $person->availabilities()->create(['training_site_id' => $siteB->id, 'day' => $day, 'status' => 'work', 'available_from' => '2026-12-05', 'available_until' => '2026-12-11']);
+        $secondRow = CourseScheduleRow::create(['distribution_version_id' => $secondVersion->id, 'row_type' => 'doctor', 'person_id' => $person->id, 'training_site_id' => $siteA->id]);
+        $secondRow->supervisorLinks()->create(['person_id' => $person->id, 'weekdays' => ['sunday', 'monday', 'tuesday']]);
         $secondBlock = RotationBlock::factory()->create(['rotation_id' => $secondRotation->id, 'from_week' => 1, 'to_week' => 1]);
         CourseScheduleCell::create(['distribution_version_id' => $secondVersion->id, 'course_schedule_row_id' => $secondRow->id, 'rotation_block_id' => $secondBlock->id, 'student_subgroup_id' => $subgroup->id]);
 
@@ -84,9 +83,29 @@ class ClinicalFinancialCalculationTest extends TestCase
             ->assertJsonPath('data.supervisors.0.weeks_count', 2)
             ->assertJsonPath('data.supervisors.0.days_count', 10)
             ->assertJsonPath('data.supervisors.0.weeks.0.periods.0.id', $period->id)
-            ->assertJsonPath('data.supervisors.0.weeks.1.periods.0.id', $secondPeriod->id);
+            ->assertJsonPath('data.supervisors.0.weeks.1.periods.0.id', $secondPeriod->id)
+            ->assertJsonPath('data.supervisors.0.weeks.1.days.3.sites.0.id', $siteB->id);
         $this->actingAs($viewer)->getJson("/api/v1/finance/clinical-calculation?academic_year_id={$year->id}&clinical_period_id={$secondPeriod->id}")
             ->assertOk()->assertJsonPath('data.supervisors.0.weeks_count', 1)
-            ->assertJsonPath('data.supervisors.0.days_count', 5);
+            ->assertJsonPath('data.supervisors.0.days_count', 5)
+            ->assertJsonPath('data.supervisors.0.weeks.0.sites.1.id', $siteB->id);
+
+        $export = "/api/v1/finance/clinical-calculation/export?academic_year_id={$year->id}&clinical_period_id=all";
+        $this->actingAs(User::factory()->create())->get($export.'&format=pdf')->assertForbidden();
+        $pdf = $this->actingAs($viewer)->get($export.'&format=pdf&supervisor_id='.$person->id)->assertOk();
+        $this->assertStringStartsWith('%PDF', $pdf->getContent());
+        $xlsx = $this->actingAs($viewer)->get($export.'&format=xlsx')->assertOk();
+        $file = tmpfile();
+        fwrite($file, $xlsx->streamedContent());
+        $book = \PhpOffice\PhpSpreadsheet\IOFactory::load(stream_get_meta_data($file)['uri']);
+        $this->assertCount(2, $book->getAllSheets());
+        $summary = $book->getSheet(0);
+        $this->assertEquals(2, $summary->getCell('B11')->getValue());
+        $this->assertEquals(10, $summary->getCell('C11')->getValue());
+        $this->assertStringContainsString('مركز أ', $summary->getCell('E11')->getValue());
+        $this->assertStringContainsString('مركز ب', $summary->getCell('E11')->getValue());
+        $this->assertSame(20, $book->getSheet(1)->getHighestRow());
+        $book->disconnectWorksheets();
+        fclose($file);
     }
 }

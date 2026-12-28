@@ -1,19 +1,20 @@
 import { useEffect, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { CalendarDays, ChevronDown, ChevronLeft, ChevronRight } from 'lucide-react';
-import { apiFetch } from '@/api/client';
+import { CalendarDays, ChevronDown, ChevronLeft, ChevronRight, Download } from 'lucide-react';
+import { apiFetch, downloadApiFile } from '@/api/client';
 import { useAuth } from '@/auth/AuthContext';
 import { useI18n } from '@/i18n/I18nContext';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { ErrorState } from '@/components/ui/ErrorState';
 import { LoadingState } from '@/components/ui/LoadingState';
 import { PageHeader } from '@/components/ui/PageHeader';
+import { Button } from '@/components/ui/Button';
 
 type LocalName = { name_ar: string; name_en?: string | null };
 type Course = LocalName & { id: number; code: string };
 type Site = LocalName & { id: number };
 type DutyDay = { date: string; sites: Site[]; courses: Course[] };
-type DutyWeek = { start_date: string; end_date: string; week_numbers: number[]; periods: (LocalName & { id: number })[]; days_count: number; days: DutyDay[] };
+type DutyWeek = { start_date: string; end_date: string; week_numbers: number[]; periods: (LocalName & { id: number })[]; sites: Site[]; days_count: number; days: DutyDay[] };
 type Supervisor = LocalName & { id: number; weeks_count: number; days_count: number; weeks: DutyWeek[] };
 type Data = {
   years: { id: number; code: string }[];
@@ -32,6 +33,8 @@ export function ClinicalFinancialCalculationPage() {
   const [periodId, setPeriodId] = useState<number | 'all' | null>(null);
   const [supervisorId, setSupervisorId] = useState<number | null>(null);
   const [search, setSearch] = useState('');
+  const [exportBusy, setExportBusy] = useState('');
+  const [exportError, setExportError] = useState('');
   const query = useQuery({
     queryKey: ['clinical-financial-calculation', yearId, periodId],
     queryFn: () => apiFetch<Data>(`/finance/clinical-calculation?${new URLSearchParams({
@@ -60,12 +63,30 @@ export function ClinicalFinancialCalculationPage() {
   const weekday = (value: string) => new Intl.DateTimeFormat(ar ? 'ar-PS' : 'en-GB', { weekday: 'long' }).format(new Date(`${value}T12:00:00`));
   const filtered = data?.supervisors.filter((person) => `${person.name_ar} ${person.name_en ?? ''}`.toLowerCase().includes(search.trim().toLowerCase())) ?? [];
   const selected = filtered.find((person) => person.id === supervisorId) ?? filtered[0];
+  const exportFile = async (format: 'pdf' | 'xlsx', person?: Supervisor) => {
+    if (!data?.selection.academic_year_id || !data.selection.clinical_period_id) return;
+    const key = `${format}-${person?.id ?? 'all'}`;
+    const params = new URLSearchParams({
+      academic_year_id: String(data.selection.academic_year_id),
+      clinical_period_id: String(data.selection.clinical_period_id),
+      format, locale,
+      ...(person ? { supervisor_id: String(person.id) } : {}),
+    });
+    setExportBusy(key); setExportError('');
+    try { await downloadApiFile(`/finance/clinical-calculation/export?${params}`, `clinical-finance.${format}`); }
+    catch { setExportError(ar ? 'تعذر تنزيل التقرير. حاول مرة أخرى.' : 'Could not download the report. Please try again.'); }
+    finally { setExportBusy(''); }
+  };
 
   return <div className="space-y-5 pb-10">
     <PageHeader
       title={ar ? 'الاحتساب المالي' : 'Clinical financial calculation'}
       description={ar ? 'أسابيع وأيام عمل المشرفين حسب التوزيع السريري المنشور.' : 'Supervisors’ scheduled weeks and days from the published clinical distribution.'}
-    />
+    >
+      <Button size="sm" variant="outline" disabled={!data?.supervisors.length || query.isFetching || Boolean(exportBusy)} isLoading={exportBusy === 'pdf-all'} onClick={() => exportFile('pdf')}><Download className="me-1.5 h-4 w-4" />{ar ? 'PDF للكل' : 'All PDF'}</Button>
+      <Button size="sm" variant="outline" disabled={!data?.supervisors.length || query.isFetching || Boolean(exportBusy)} isLoading={exportBusy === 'xlsx-all'} onClick={() => exportFile('xlsx')}><Download className="me-1.5 h-4 w-4" />{ar ? 'Excel للكل' : 'All Excel'}</Button>
+    </PageHeader>
+    {exportError && <p role="alert" className="rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-800">{exportError}</p>}
 
     <section className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm sm:p-5">
       <div className="grid gap-3 sm:grid-cols-2">
@@ -112,13 +133,15 @@ export function ClinicalFinancialCalculationPage() {
           </section>
           {selected && <section className="min-w-0 overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
             <div className="border-b border-slate-100 px-4 py-4 sm:px-5">
-              <h2 className="text-base font-bold text-slate-900">{name(selected)}</h2>
-              <p className="mt-1 text-xs text-slate-500">{count(selected.weeks_count)} {ar ? 'أسابيع مجدولة' : 'scheduled weeks'} · {count(selected.days_count)} {ar ? 'يوم عمل' : 'duty days'}</p>
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div><h2 className="text-base font-bold text-slate-900">{name(selected)}</h2><p className="mt-1 text-xs text-slate-500">{count(selected.weeks_count)} {ar ? 'أسابيع مجدولة' : 'scheduled weeks'} · {count(selected.days_count)} {ar ? 'يوم عمل' : 'duty days'}</p></div>
+                <div className="flex gap-2"><Button size="sm" variant="outline" disabled={query.isFetching || Boolean(exportBusy)} isLoading={exportBusy === `pdf-${selected.id}`} onClick={() => exportFile('pdf', selected)}>PDF</Button><Button size="sm" variant="outline" disabled={query.isFetching || Boolean(exportBusy)} isLoading={exportBusy === `xlsx-${selected.id}`} onClick={() => exportFile('xlsx', selected)}>Excel</Button></div>
+              </div>
             </div>
             <div className="divide-y divide-slate-100">
               {selected.weeks.map((week) => <details key={`${week.start_date}-${week.end_date}`} className="group px-4 py-3 sm:px-5">
                 <summary className="flex cursor-pointer list-none flex-wrap items-center justify-between gap-2 marker:hidden">
-                  <span className="flex min-w-0 items-center gap-2"><CalendarDays className="h-4 w-4 shrink-0 text-teal-700" /><span><strong className="block text-sm text-slate-900">{ar ? 'الأسبوع' : 'Week'} {week.week_numbers.map(count).join('، ')}</strong>{periodId === 'all' && <span className="block text-xs text-slate-600">{week.periods.map(name).join('، ')}</span>}<span className="text-xs text-slate-500" dir="ltr">{date(week.start_date)} – {date(week.end_date)}</span></span></span>
+                  <span className="flex min-w-0 items-center gap-2"><CalendarDays className="h-4 w-4 shrink-0 text-teal-700" /><span><strong className="block text-sm text-slate-900">{ar ? 'الأسبوع' : 'Week'} {week.week_numbers.map(count).join('، ')}</strong>{periodId === 'all' && <span className="block text-xs text-slate-600">{week.periods.map(name).join('، ')}</span>}<span className="block text-xs text-slate-600">{week.sites.map(name).join('، ')}</span><span className="text-xs text-slate-500" dir="ltr">{date(week.start_date)} – {date(week.end_date)}</span></span></span>
                   <span className="flex items-center gap-2"><span className="rounded-full bg-slate-100 px-2.5 py-1 text-xs font-semibold text-slate-700">{count(week.days_count)} {ar ? 'أيام' : 'days'}</span><ChevronDown className="h-4 w-4 text-slate-500 transition-transform group-open:rotate-180" /></span>
                 </summary>
                 <div className="mt-3 space-y-1.5">

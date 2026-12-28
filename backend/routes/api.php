@@ -566,6 +566,7 @@ Route::prefix('v1')->name('api.v1.')->group(function () {
         Route::delete('meeting-repositories/{meetingRepository}/files/{file}', [MeetingRepositoryController::class, 'destroyFile'])->middleware('permission:meetings.manage');
         Route::get('confidential-financial-vaults', [ConfidentialFinancialVaultController::class, 'index'])->middleware('permission:confidential_finance.manage');
         Route::get('finance/clinical-calculation', [ClinicalFinancialCalculationController::class, 'index'])->middleware('permission:finance.clinical_calculation.view');
+        Route::get('finance/clinical-calculation/export', [ClinicalFinancialCalculationController::class, 'export'])->middleware('permission:finance.clinical_calculation.view');
         Route::post('confidential-financial-vaults', [ConfidentialFinancialVaultController::class, 'store'])->middleware('permission:confidential_finance.manage');
         Route::get('confidential-financial-vaults/{confidentialFinancialVault}', [ConfidentialFinancialVaultController::class, 'show'])->middleware('permission:confidential_finance.manage');
         Route::put('confidential-financial-vaults/{confidentialFinancialVault}', [ConfidentialFinancialVaultController::class, 'update'])->middleware('permission:confidential_finance.manage');
