@@ -561,10 +561,10 @@ class SupervisorController extends Controller
             ->reject(fn (StudentClinicalAssignment $item) => $lockedAssessments->contains($item->student_id))
             ->keys()->map(fn ($id) => (int) $id)->sort()->values();
         $submittedIds = collect($data['assessments'])->pluck('student_id')->map(fn ($id) => (int) $id)->sort()->values();
-        if ($allowedIds->all() !== $submittedIds->all()) {
+        if ($submittedIds->diff($allowedIds)->isNotEmpty()) {
             throw ValidationException::withMessages(['assessments' => [app()->getLocale() === 'ar'
-                ? 'يجب تقييم كل طالب غير مرسل في المجموعة مرة واحدة، دون إعادة إرسال التقييمات المرسلة أو المعتمدة.'
-                : 'Every pending student in the group must be evaluated exactly once; submitted or approved assessments must not be resent.']]);
+                ? 'يمكن إرسال علامات الطلاب غير المرسلين في مجموعتك فقط، دون إعادة إرسال تقييم مرسل أو معتمد.'
+                : 'Only unsubmitted students in your group may be included; submitted or approved assessments must not be resent.']]);
         }
 
         $batchUuid = (string) Str::uuid();

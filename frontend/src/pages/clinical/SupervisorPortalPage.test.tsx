@@ -499,19 +499,40 @@ describe('clinical supervisor workspace',()=>{
     expect(screen.queryByText('Clinical Student')).not.toBeInTheDocument();
   });
 
-  it('shows score progress and names the student still missing a score',async()=>{
+  it('allows sending one entered score while another student remains blank',async()=>{
     const secondAssignment={...workspace.assignments[0],id:22,student:{id:8,university_number:'22010002',full_name_ar:'طالب جديد',full_name_en:'New Student',batch_year:2026}};
     vi.spyOn(window,'fetch').mockImplementation(async input=>String(input).includes('/auth/me')?envelope(user):envelope({...workspace,assignments:[workspace.assignments[0],secondAssignment]}));
     renderWithProviders(<SupervisorAssessmentsPage/>,{route:'/supervisor/assessments?week=1'});
     const submit=await screen.findByRole('button',{name:'Submit group assessment'});
     expect(submit).toBeDisabled();
     expect(screen.getByText('0/2 ready')).toBeVisible();
-    expect(screen.getByText('Enter a score for Clinical Student before submitting.')).toBeVisible();
+    expect(screen.getByText('Enter a score for at least one student to submit.')).toBeVisible();
     await userEvent.type(screen.getAllByRole('spinbutton')[0],'8');
     expect(screen.getByText('1/2 ready')).toBeVisible();
-    expect(screen.getByText('Enter a score for New Student before submitting.')).toBeVisible();
+    expect(screen.getByRole('button',{name:'Submit 1 new assessment'})).toBeEnabled();
+    expect(screen.getByText('Only entered scores will be submitted. You can submit the remaining students later.')).toBeVisible();
     await userEvent.type(screen.getAllByRole('spinbutton')[1],'9');
-    expect(submit).toBeEnabled();
+    expect(screen.getByRole('button',{name:'Submit group assessment'})).toBeEnabled();
+  });
+
+  it('sends only entered students in a partial assessment batch',async()=>{
+    document.cookie='XSRF-TOKEN=test; path=/';
+    const secondAssignment={...workspace.assignments[0],id:22,student:{id:8,university_number:'22010002',full_name_ar:'طالب جديد',full_name_en:'New Student',batch_year:2026}};
+    const saved={id:42,student_id:7,student_clinical_assignment_id:21,status:'submitted',score:8};
+    const fetchSpy=vi.spyOn(window,'fetch').mockImplementation(async(input,init)=>{
+      const url=String(input);
+      if(url.includes('/auth/me'))return envelope(user);
+      if(url.includes('/my-supervisor-workspace'))return envelope({...workspace,assignments:[workspace.assignments[0],secondAssignment]});
+      if(url.includes('/my-supervisor-assessment-batches'))return envelope({batch_uuid:'partial-batch',assessments:[saved]});
+      throw new Error(`Unmocked ${url} ${init?.method}`);
+    });
+    renderWithProviders(<SupervisorAssessmentsPage/>,{route:'/supervisor/assessments?week=1'});
+    expect(await screen.findByText('New Student')).toBeVisible();
+    await userEvent.type(screen.getAllByRole('spinbutton')[0],'8');
+    await userEvent.click(screen.getByRole('button',{name:'Submit 1 new assessment'}));
+    await waitFor(()=>expect(fetchSpy.mock.calls.some(([input,init])=>String(input).includes('/my-supervisor-assessment-batches')&&init?.method==='POST')).toBe(true));
+    const request=fetchSpy.mock.calls.find(([input,init])=>String(input).includes('/my-supervisor-assessment-batches')&&init?.method==='POST')!;
+    expect(JSON.parse(String(request[1]?.body)).assessments).toEqual([{student_id:7,template_id:31,score:8}]);
   });
 
   it('keeps private and optional notes out of the focused assessment entry screen',async()=>{
@@ -537,11 +558,11 @@ describe('clinical supervisor workspace',()=>{
     const mixedWorkspace={...workspace,assignments:[workspace.assignments[0],secondAssignment],assessments:[{id:41,student_id:7,student_clinical_assignment_id:21,evaluation_week:1,score:10,max_score:10,status:'approved',created_at:'2026-08-30'}]};
     const fetchSpy=vi.spyOn(window,'fetch').mockImplementation(async(input,init)=>{const url=String(input);if(url.includes('/auth/me'))return envelope(user);if(url.includes('/my-supervisor-workspace'))return envelope(mixedWorkspace);if(url.includes('/my-supervisor-assessment-batches'))return envelope({batch_uuid:'new-batch',assessments:[{id:42,status:'submitted'}]});throw new Error(`Unmocked ${url} ${init?.method}`)});
     renderWithProviders(<SupervisorAssessmentsPage/>,{route:'/supervisor/assessments?week=1'});
-    const submitButton=await screen.findByRole('button',{name:'Submit 1 new assessment'});
-    expect(submitButton).toBeDisabled();
+    expect(await screen.findByRole('button',{name:'Submit group assessment'})).toBeDisabled();
     const scoreInputs=screen.getAllByRole('spinbutton');
     expect(scoreInputs[0]).toBeDisabled();
     await userEvent.type(scoreInputs[1],'8');
+    const submitButton=screen.getByRole('button',{name:'Submit 1 new assessment'});
     expect(submitButton).toBeEnabled();
     await userEvent.click(submitButton);
     await waitFor(()=>{const call=fetchSpy.mock.calls.find(([input])=>String(input).includes('/my-supervisor-assessment-batches'));const body=String(call?.[1]?.body);expect(body).toContain('"student_id":8');expect(body).not.toContain('"student_id":7');});

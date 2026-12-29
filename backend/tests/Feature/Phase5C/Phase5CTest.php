@@ -1520,6 +1520,57 @@ class Phase5CTest extends TestCase
         $this->assertSame(2, \App\Models\ClinicalAssessment::where('assessment_batch_uuid', $batchUuid)->where('status', 'submitted')->count());
     }
 
+    public function test_supervisor_can_submit_part_of_a_group_and_send_remaining_students_later(): void
+    {
+        $this->supervisor1->update(['user_id' => $this->admin->id]);
+        $this->assignment2->update(['supervisor_id' => $this->supervisor1->id]);
+        $supervisorRole = Role::where('code', 'CLINICAL_SUPERVISOR')->firstOrFail();
+        $supervisorRole->permissions()->syncWithoutDetaching(
+            Permission::where('code', 'assessment.create')->pluck('id')
+                ->mapWithKeys(fn ($id) => [$id => ['scope_type' => 'global']])->all()
+        );
+        $this->admin->roles()->attach($supervisorRole);
+        $template = ClinicalAssessmentTemplate::where('is_active', true)->firstOrFail();
+        $endpoint = route('api.v1.operational.my-supervisor-assessment-batches');
+
+        $first = $this->actingAs($this->admin)->postJson($endpoint, [
+            'assignment_id' => $this->assignment1->id,
+            'evaluation_week' => 1,
+            'template_id' => $template->id,
+            'assessments' => [['student_id' => $this->student1->id, 'score' => 8.5]],
+        ])->assertOk()->assertJsonCount(1, 'data.assessments');
+
+        $this->assertDatabaseHas('clinical_assessments', [
+            'student_id' => $this->student1->id, 'status' => 'submitted', 'score' => 8.5,
+        ]);
+        $this->assertDatabaseMissing('clinical_assessments', [
+            'student_id' => $this->student2->id, 'evaluation_week' => 1,
+        ]);
+
+        $this->actingAs($this->admin)->postJson($endpoint, [
+            'assignment_id' => $this->assignment1->id,
+            'evaluation_week' => 1,
+            'template_id' => $template->id,
+            'assessments' => [['student_id' => $this->student1->id, 'score' => 7]],
+        ])->assertUnprocessable()->assertJsonValidationErrors('assessments');
+
+        $second = $this->actingAs($this->admin)->postJson($endpoint, [
+            'assignment_id' => $this->assignment1->id,
+            'evaluation_week' => 1,
+            'template_id' => $template->id,
+            'assessments' => [['student_id' => $this->student2->id, 'score' => 9]],
+        ])->assertOk()->assertJsonCount(1, 'data.assessments');
+
+        $this->assertNotSame($first->json('data.batch_uuid'), $second->json('data.batch_uuid'));
+        $this->assertDatabaseCount('clinical_assessments', 2);
+        $this->assertDatabaseHas('clinical_assessments', [
+            'student_id' => $this->student1->id, 'status' => 'submitted', 'score' => 8.5,
+        ]);
+        $this->assertDatabaseHas('clinical_assessments', [
+            'student_id' => $this->student2->id, 'status' => 'submitted', 'score' => 9,
+        ]);
+    }
+
     public function test_supervisor_records_one_final_osce_mark_using_course_limit_without_touching_weekly_assessments(): void
     {
         $this->supervisor1->update(['user_id' => $this->admin->id]);
